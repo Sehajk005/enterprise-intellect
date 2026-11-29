@@ -26,5 +26,7 @@ COPY --chown=app:app . .
 
 EXPOSE 8000
 
-# Dev: reload on code changes (compose mounts ./backend over /app).
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "app"]
+# Apply migrations, then serve; a failed upgrade stops the container.
+# Dev: reload on code changes (compose mounts ./backend over /app). Reload does not re-run
+# Alembic, so restart the container after adding a migration.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir app"]
