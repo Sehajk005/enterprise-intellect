@@ -31,3 +31,12 @@ storage/
 
 # Project documentation files
 docs/
+
+## EI automation scratch (also covered by docs/ above; kept in case docs/ is un-ignored)
+docs/reports/*/checkpoint.tar
+docs/reports/*/*.patch
+docs/reports/*/.snap/
+
+## Claude Code (local agent configuration)
+.claude/
+CLAUDE.md
