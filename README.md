@@ -1,48 +1,211 @@
-# Enterprise Intellect V2
+<!-- auto:header -->
 
-## Setup
+# Enterprise Intellect
 
-1. Clone the repo.
-2. Copy `.env.example` to `.env` and fill in the two required keys — `GEMINI_API_KEY` (Google AI Studio) and `PINECONE_API_KEY` (Pinecone). Every other variable already has a working default for local development.
-3. Install backend dependencies (Python 3.12, managed with [uv](https://docs.astral.sh/uv/)):
-   ```
-   cd backend
-   uv sync --locked
-   ```
-4. Install frontend dependencies (Node 20/22):
-   ```
-   cd frontend
-   npm ci
-   ```
-5. Install the pre-commit hooks (see Developer tooling below).
+A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-The full stack (Postgres, backend, frontend via `docker compose up`) lands in phase 0.4 — steps 3-4 above are enough to have both projects installed and ready today.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: the foundation (API, database schema, configuration, seeding, tooling) is in place and the document and chat features are being built on top of it.
 
-## Toolchain versions
+[![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
+<!-- /auto:header -->
 
-| Tool                     | Required       | Installed on this machine       |
-| ------------------------ | -------------- | ------------------------------- |
-| Python                   | 3.12           | 3.12.6 (`.python-version`)      |
-| Node.js                  | 20 or 22 (LTS) | 22.14.0 (`.nvmrc`)              |
-| Docker Desktop / Compose | Compose v2     | Docker 29.1.3 / Compose v2.40.3 |
-| Git                      | —              | 2.51.0                          |
+<!-- auto:features -->
 
-Verify with:
+## Features
 
+Available today:
+
+- FastAPI backend with versioned routes under `/api/v1`, a liveness endpoint (`/api/v1/ping`) and a dependency health endpoint (`/api/v1/health`, returns 503 when Postgres is unreachable).
+- Typed, validated configuration from environment variables, with clear start-up errors for missing or invalid values.
+- Structured logging with per-request IDs, and a uniform JSON error format.
+- Postgres schema for organisations, users, invites, refresh tokens, documents, chats, messages, usage and audit logs, managed with Alembic migrations that run automatically when the backend container starts.
+- Tenant-scoped repository base class: every query is constrained by the caller's organisation and user.
+- Argon2 password hashing.
+- Seed script that creates an organisation and its first admin, with optional demo users across two organisations for isolation testing.
+- React + TypeScript frontend shell served by Vite.
+- Docker Compose stack for local development, and CI running lint, type checks and tests.
+
+<!-- /auto:features -->
+
+<!-- auto:stack -->
+
+## Tech stack
+
+| Layer           | Technology                                                                   |
+| --------------- | ---------------------------------------------------------------------------- |
+| Backend         | Python 3.12, FastAPI, Pydantic v2                                            |
+| Database        | PostgreSQL 16, SQLAlchemy 2 (async), asyncpg, Alembic                        |
+| Auth primitives | argon2-cffi                                                                  |
+| Frontend        | React, TypeScript (strict), Vite, TanStack Query, Tailwind CSS, shadcn/ui    |
+| Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose |
+| Planned         | Pinecone (vector search), Google Gemini (answers and embeddings)             |
+
+<!-- /auto:stack -->
+
+<!-- auto:architecture -->
+
+## Architecture
+
+The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Vector search and the language model are planned and will sit behind provider interfaces.
+
+```mermaid
+flowchart LR
+    Browser["React app (Vite)"] --> API["FastAPI /api/v1"]
+    API --> PG[("PostgreSQL")]
+    API -.-> Pinecone[("Pinecone (planned)")]
+    API -.-> Gemini["Gemini (planned)"]
 ```
-python --version
-node --version
-docker compose version
-git --version
+
+<!-- /auto:architecture -->
+
+<!-- auto:quickstart -->
+
+## Getting started
+
+### Prerequisites
+
+- Docker with Compose v2
+- Git
+- For running tools outside Docker: Python 3.12 with [uv](https://docs.astral.sh/uv/), and Node.js 22 (see `.nvmrc`)
+
+### Run the stack
+
+```bash
+git clone https://github.com/Sehajk005/enterprise-intellect.git
+cd enterprise-intellect
+cp .env.example .env
 ```
 
-## Developer tooling
+Edit `.env` and set the required values (see [Configuration](#configuration)): `GEMINI_API_KEY`, `PINECONE_API_KEY`, a `JWT_SECRET` of at least 32 characters, and a `SEED_ADMIN_PASSWORD`.
 
-Pre-commit hooks (Ruff lint+format, mypy, ESLint, Prettier, detect-secrets scan) are configured in `.pre-commit-config.yaml`. After cloning:
-
+```bash
+docker compose up -d
 ```
+
+The backend applies database migrations on start. Then create the first organisation and admin:
+
+```bash
+docker compose exec backend python scripts/seed.py
+```
+
+Add `--demo-users` for extra demo accounts in two organisations, and `--reset` to delete the seed organisations' database rows first (refused when `APP_ENV=production`).
+
+| Service      | URL                                 |
+| ------------ | ----------------------------------- |
+| Frontend     | http://localhost:5173               |
+| Backend API  | http://localhost:8000/api/v1/ping   |
+| Health check | http://localhost:8000/api/v1/health |
+| Postgres     | localhost:5434                      |
+
+<!-- /auto:quickstart -->
+
+<!-- auto:config -->
+
+## Configuration
+
+Configuration comes from environment variables; copy `.env.example` to `.env`. Variables without a default are required.
+
+| Variable                                                                                   | Required | Description                                                                                           |
+| ------------------------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`                                                                           | yes      | Google AI Studio API key                                                                              |
+| `PINECONE_API_KEY`                                                                         | yes      | Pinecone API key                                                                                      |
+| `JWT_SECRET`                                                                               | yes      | Token signing secret, at least 32 characters                                                          |
+| `SEED_ADMIN_PASSWORD`                                                                      | yes      | Password for the seeded admin and demo users (at least 10 characters)                                 |
+| `DATABASE_URL`                                                                             | yes      | Async Postgres URL (`postgresql+asyncpg://...`); Compose overrides the host for the backend container |
+| `APP_ENV`, `LOG_LEVEL`                                                                     | no       | Environment (`development`, `test`, `production`) and log verbosity                                   |
+| `FRONTEND_ORIGIN`, `COOKIE_SECURE`                                                         | no       | Allowed frontend origin and secure-cookie flag                                                        |
+| `ACCESS_TOKEN_TTL_MIN`, `REFRESH_TOKEN_TTL_DAYS`, `ADMIN_TOKEN_TTL_MIN`, `INVITE_TTL_DAYS` | no       | Token and invite lifetimes                                                                            |
+| `PASSKEY_MAX_ATTEMPTS`, `PASSKEY_LOCK_MIN`                                                 | no       | Passkey attempt limit and lockout duration                                                            |
+| `SEED_ORG_NAME`, `SEED_ADMIN_EMAIL`                                                        | no       | Organisation name and admin email created by the seed script                                          |
+| `LLM_MODEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIM`, `LLM_TEMPERATURE`, `MAX_OUTPUT_TOKENS`    | no       | Gemini model settings                                                                                 |
+| `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION`                                      | no       | Pinecone index settings                                                                               |
+| `TOP_K`, `SIMILARITY_THRESHOLD`, `HISTORY_MESSAGES`                                        | no       | Retrieval and grounding settings                                                                      |
+| `CHUNKER`, `CHUNK_MIN_TOKENS`, `CHUNK_MAX_TOKENS`, `CHUNK_OVERLAP_TOKENS`                  | no       | Document chunking settings                                                                            |
+| `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                       | no       | File storage and size limits                                                                          |
+
+<!-- /auto:config -->
+
+<!-- auto:development -->
+
+## Development
+
+Start only the database for backend tests (Postgres on `localhost:5434`):
+
+```bash
+docker compose up -d db
+```
+
+Backend, from `backend/`:
+
+```bash
+uv sync --locked
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy app tests
+uv run pytest
+```
+
+Frontend, from `frontend/`:
+
+```bash
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+Pre-commit hooks (Ruff, mypy, ESLint, Prettier, detect-secrets) are configured in `.pre-commit-config.yaml`:
+
+```bash
 pip install pre-commit detect-secrets
 pre-commit install
 ```
 
-Editor settings are in `.editorconfig`.
+Backend tests live in `backend/tests/unit` and `backend/tests/integration`; frontend tests sit next to the code in `frontend/src`. CI runs the same checks on every push and pull request.
+<!-- /auto:development -->
+
+<!-- auto:structure -->
+
+## Project structure
+
+```text
+backend/
+  app/
+    api/v1/        HTTP routes
+    core/          config, logging, errors, database, security, scope
+    models/        SQLAlchemy models
+    repositories/  tenant-scoped data access
+    services/      business logic
+    schemas/       Pydantic schemas
+  alembic/         database migrations
+  scripts/         operational scripts (seed)
+  seed_docs/       sample documents
+  eval/            evaluation fixtures
+  tests/           unit and integration tests
+frontend/
+  src/             React application
+.github/workflows/ CI
+docker-compose.yml local stack
+.env.example       configuration template
+```
+
+<!-- /auto:structure -->
+
+<!-- auto:roadmap -->
+
+## Roadmap
+
+- [x] Backend foundation: configuration, logging, errors, health endpoints
+- [x] Database schema and migrations
+- [x] Tenant-scoped data access
+- [x] Seed script for organisation, admin and demo users
+- [ ] Sign-in, sessions, invites and role-based access
+- [ ] Document upload and parsing (PDF, DOCX, text)
+- [ ] Chunking, embeddings and vector search
+- [ ] Grounded chat with citations and a fixed reply when nothing relevant is found
+- [ ] Document summaries
+- [ ] Admin tools and usage reporting
+- [ ] Evaluation suite for answer quality and tenant isolation
+
+<!-- /auto:roadmap -->
