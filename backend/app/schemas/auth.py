@@ -8,7 +8,16 @@ stay a plain `SecretStr` with no minimum, so a short password at login gives the
 import uuid
 from typing import Annotated, Final, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, SecretStr, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    SecretStr,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+)
+from pydantic_core import PydanticCustomError
 
 PASSWORD_MIN_LENGTH: Final = 10
 
@@ -67,3 +76,40 @@ class MeOut(BaseModel):
 class AdminTokenOut(BaseModel):
     admin_token: str
     expires_in: int  # seconds
+
+
+def _email_shape(value: str) -> str:
+    local, sep, domain = value.partition("@")
+    if not sep or not local or not domain or "@" in domain or any(ch.isspace() for ch in value):
+        raise ValueError("must be a valid email address")  # static, never echoes input
+    return value
+
+
+SignupEmail = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=320),
+    AfterValidator(_no_nul),
+    AfterValidator(_email_shape),
+]
+
+
+class SignupIn(BaseModel):
+    invite_code: str  # raw; normalised in the service
+    email: SignupEmail
+    password: Annotated[NewPassword, AfterValidator(_utf8_encodable)]
+    password_confirm: SecretStr
+    # Extra keys (role, organization_id, ...) are ignored on purpose (FR-1.6-04).
+
+    @field_validator("password_confirm")
+    @classmethod
+    def _matches(cls, v: SecretStr, info: ValidationInfo) -> SecretStr:
+        pw = info.data.get("password")
+        if pw is not None and v.get_secret_value() != pw.get_secret_value():
+            raise PydanticCustomError("password_mismatch", "Passwords do not match")
+        return v
+
+
+class SignupOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    role: Literal["user"]
