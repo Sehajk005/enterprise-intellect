@@ -1,25 +1,35 @@
-import { useQuery } from "@tanstack/react-query";
-
-// Relative URL: the browser talks to its own origin and Vite proxies /api to the backend.
-async function fetchPing(): Promise<{ ok: boolean }> {
-  const res = await fetch("/api/v1/ping");
-  if (!res.ok) throw new Error(`ping failed: ${res.status}`);
-  return res.json();
-}
+import { Navigate, Route, Routes } from "react-router";
+import { PublicOnlyRoute, RequireAdmin, RequireAuth } from "./auth/guards";
+import { AppLayout } from "./components/layout/AppLayout";
+import {
+  AdminDocumentsPage,
+  AdminInvitesPage,
+  DocumentsPage,
+  KnowledgePage,
+  LoginPage,
+  SignupPage,
+} from "./pages";
 
 export default function App() {
-  const ping = useQuery({ queryKey: ["ping"], queryFn: fetchPing });
-
-  const status = ping.isPending
-    ? "checking…"
-    : ping.data?.ok
-      ? "ok"
-      : "unreachable";
-
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-2">
-      <h1 className="text-xl font-semibold">Enterprise Intellect</h1>
-      <p data-testid="api-status">API: {status}</p>
-    </main>
+    <Routes>
+      <Route element={<PublicOnlyRoute />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
+      </Route>
+      <Route element={<RequireAuth />}>
+        <Route element={<AppLayout />}>
+          <Route path="/knowledge" element={<KnowledgePage />} />
+          <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/admin" element={<RequireAdmin />}>
+            <Route index element={<Navigate to="/admin/documents" replace />} />
+            <Route path="documents" element={<AdminDocumentsPage />} />
+            <Route path="invites" element={<AdminInvitesPage />} />
+          </Route>
+        </Route>
+      </Route>
+      <Route path="/" element={<Navigate to="/knowledge" replace />} />
+      <Route path="*" element={<Navigate to="/knowledge" replace />} />
+    </Routes>
   );
 }

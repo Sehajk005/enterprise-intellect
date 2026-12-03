@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: the foundation (API, database schema, configuration, seeding, authentication, tooling) is in place and the document and chat features are being built on top of it.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: the foundation (API, database schema, configuration, seeding, authentication, admin sessions, web app shell, tooling) is in place and the document and chat features are being built on top of it.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -26,7 +26,10 @@ Available today:
 - Admin passkey: admins set a separate passkey (`POST /api/v1/admin/passkey`) and unlock an admin session with it (`POST /api/v1/admin/unlock`), which returns a short-lived admin token. Repeated wrong attempts lock the account for a configurable period, and unlock requests are rate limited. Admin console routes require an unlocked session.
 - Server-side role resolution: the caller's role is read from the database on each request, never trusted from the token.
 - Seed script that creates an organisation and its first admin, with optional demo users across two organisations for isolation testing.
-- React + TypeScript frontend shell served by Vite.
+- React web app with sign-in, session restore through the refresh cookie, and route guards for signed-in and admin-only pages.
+- App shell with a sidebar, account menu, light/dark/system theme switch, and a mode switch between the knowledge and documents views.
+- Admin mode in the web app: a passkey dialog sets or unlocks an admin session, shows a session banner, and gives access to the admin console pages.
+- Sign-up and invite screens in the web app (the matching backend endpoints are still to come).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
 
 <!-- /auto:features -->
@@ -35,14 +38,14 @@ Available today:
 
 ## Tech stack
 
-| Layer           | Technology                                                                   |
-| --------------- | ---------------------------------------------------------------------------- |
-| Backend         | Python 3.12, FastAPI, Pydantic v2                                            |
-| Database        | PostgreSQL 16, SQLAlchemy 2 (async), asyncpg, Alembic                        |
-| Auth primitives | argon2-cffi, PyJWT                                                           |
-| Frontend        | React, TypeScript (strict), Vite, TanStack Query, Tailwind CSS, shadcn/ui    |
-| Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose |
-| Planned         | Pinecone (vector search), Google Gemini (answers and embeddings)             |
+| Layer           | Technology                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| Backend         | Python 3.12, FastAPI, Pydantic v2                                                          |
+| Database        | PostgreSQL 16, SQLAlchemy 2 (async), asyncpg, Alembic                                      |
+| Auth primitives | argon2-cffi, PyJWT                                                                         |
+| Frontend        | React 19, TypeScript (strict), Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui |
+| Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose               |
+| Planned         | Pinecone (vector search), Google Gemini (answers and embeddings)                           |
 
 <!-- /auto:stack -->
 
@@ -188,7 +191,12 @@ backend/
   eval/            evaluation fixtures
   tests/           unit and integration tests
 frontend/
-  src/             React application
+  src/
+    api/           typed API client and endpoint calls
+    auth/          session, token refresh, route guards, admin mode
+    components/    layout, sidebar, auth forms, admin, UI primitives
+    pages/         login, sign-up, knowledge, documents, admin pages
+    lib/           theme and shared helpers
 .github/workflows/ CI
 docker-compose.yml local stack
 .env.example       configuration template
@@ -206,7 +214,8 @@ docker-compose.yml local stack
 - [x] Seed script for organisation, admin and demo users
 - [x] Sign-in, sessions and current-user endpoint
 - [x] Admin passkey, unlock sessions and lockout
-- [ ] Invites and admin user management
+- [x] Web app shell: sign-in, navigation, theme and admin mode
+- [ ] Invites and admin user management (backend)
 - [ ] Document upload and parsing (PDF, DOCX, text)
 - [ ] Chunking, embeddings and vector search
 - [ ] Grounded chat with citations and a fixed reply when nothing relevant is found

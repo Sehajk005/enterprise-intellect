@@ -1,0 +1,74 @@
+/* UI/UX Design Specification section 3 and 11. Raw tokens carry an --ei- prefix because shadcn
+   already owns --accent, --border and --sidebar; the shadcn variables point at them below. */
+:root {
+  color-scheme: light;
+  --ei-background: #faf9f6;
+  --ei-surface: #ffffff;
+  --ei-sidebar: #f3f1ec;
+  --ei-subtle: #eeebe5;
+  --ei-border: #e3dfd7;
+  --ei-input-border: #8e897f;
+  --ei-text-primary: #1f1e1c;
+  --ei-text-secondary: #5f5b54;
+  --ei-text-tertiary: #77726a;
+  --ei-accent: #a84b24;
+  --ei-accent-hover: #923f1d;
+  --ei-on-accent: #ffffff;
+  --ei-success: #2a7348;
+  --ei-warning: #8c5900;
+  --ei-danger: #b3261e;
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.06);
+  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.12);
+}
+
+.dark {
+  color-scheme: dark;
+  --ei-background: #1c1b19;
+  --ei-surface: #262522;
+  --ei-sidebar: #171615;
+  --ei-subtle: #302e2b;
+  --ei-border: #3a3834;
+  --ei-input-border: #76716a;
+  --ei-text-primary: #eceae4;
+  --ei-text-secondary: #b2ada4;
+  --ei-text-tertiary: #9a958c;
+  --ei-accent: #e0875f;
+  --ei-accent-hover: #e99a77;
+  --ei-on-accent: #1c1b19;
+  --ei-success: #6cc08e;
+  --ei-warning: #e2ae54;
+  --ei-danger: #f28b82;
+  --shadow-composer: none;
+  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.4);
+}
+
+/* shadcn variables, pointed at the tokens so generated components pick them up unedited. */
+:root,
+.dark {
+  --background: var(--ei-background);
+  --foreground: var(--ei-text-primary);
+  --card: var(--ei-surface);
+  --card-foreground: var(--ei-text-primary);
+  --popover: var(--ei-surface);
+  --popover-foreground: var(--ei-text-primary);
+  --primary: var(--ei-accent);
+  --primary-foreground: var(--ei-on-accent);
+  --secondary: var(--ei-surface);
+  --secondary-foreground: var(--ei-text-primary);
+  --muted: var(--ei-subtle);
+  --muted-foreground: var(--ei-text-secondary);
+  --accent: var(--ei-subtle);
+  --accent-foreground: var(--ei-text-primary);
+  --destructive: var(--ei-danger);
+  --border: var(--ei-border);
+  --input: var(--ei-input-border);
+  --ring: var(--ei-accent);
+  --sidebar: var(--ei-sidebar);
+  --sidebar-foreground: var(--ei-text-secondary);
+  --sidebar-primary: var(--ei-accent);
+  --sidebar-primary-foreground: var(--ei-on-accent);
+  --sidebar-accent: var(--ei-subtle);
+  --sidebar-accent-foreground: var(--ei-text-primary);
+  --sidebar-border: var(--ei-border);
+  --sidebar-ring: var(--ei-accent);
+}
