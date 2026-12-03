@@ -103,6 +103,8 @@ _UNSCOPED_ALLOWLIST: Final[frozenset[str]] = frozenset(
     {
         "app.repositories.users.UserRepository.list_by_email_any_org",
         "app.repositories.refresh_tokens.RefreshTokenRepository.get_by_hash_with_user",
+        # Plan 1.6.2 Q3: pre-authentication signup lookup: the invite code is the credential, no Scope yet.
+        "app.repositories.invites.InviteRepository.get_by_hash_for_update",
     }
 )
 

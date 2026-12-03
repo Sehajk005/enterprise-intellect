@@ -67,6 +67,11 @@ class AdminLockedError(AppError):
     commit_on_error = True  # the lock and the audit row must persist with the 423
 
 
+class InviteInvalidError(BadRequestError):
+    default_code = "invite_invalid"
+    default_message = "This invite code is invalid or has expired"
+
+
 class RateLimitedError(AppError):
     status_code = 429
     default_code = "rate_limited"
@@ -102,6 +107,11 @@ class ConflictError(AppError):
     status_code = 409
     default_code = "conflict"
     default_message = "This conflicts with an existing item."
+
+
+class EmailTakenError(ConflictError):
+    default_code = "email_taken"
+    default_message = "An account with this email already exists"
 
 
 class UnprocessableError(AppError):

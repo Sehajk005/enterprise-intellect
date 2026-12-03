@@ -11,10 +11,12 @@ from app.core.db import DbSession
 from app.core.errors import ForbiddenError
 from app.models.enums import UserRole
 from app.repositories.audit_log import AuditLogRepository
+from app.repositories.invites import InviteRepository
 from app.repositories.refresh_tokens import RefreshTokenRepository
 from app.repositories.users import UserRepository
+from app.services.admin import AdminService
 from app.services.admin_session import AdminSessionService
-from app.services.auth import AuthService, CurrentUser
+from app.services.auth import AuthService, CurrentUser, SignupService
 
 # auto_error=False so a missing or non-Bearer header reaches us and gets our 401 shape.
 _bearer = HTTPBearer(auto_error=False)
@@ -67,6 +69,33 @@ def get_admin_session_service(
 
 
 AdminSessionServiceDep = Annotated[AdminSessionService, Depends(get_admin_session_service)]
+
+
+def get_invite_repository(session: DbSession) -> InviteRepository:
+    return InviteRepository(session)
+
+
+def get_admin_service(
+    invites: Annotated[InviteRepository, Depends(get_invite_repository)],
+    audit: Annotated[AuditLogRepository, Depends(get_audit_log_repository)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> AdminService:
+    return AdminService(invites, audit, settings, clock=clock)
+
+
+AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
+
+
+def get_signup_service(
+    users: Annotated[UserRepository, Depends(get_user_repository)],
+    invites: Annotated[InviteRepository, Depends(get_invite_repository)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> SignupService:
+    return SignupService(users, invites, clock=clock)
+
+
+SignupServiceDep = Annotated[SignupService, Depends(get_signup_service)]
 
 
 async def require_admin_role(current: CurrentUserDep) -> CurrentUser:

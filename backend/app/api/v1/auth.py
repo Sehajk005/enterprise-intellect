@@ -5,8 +5,8 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Cookie, Depends, Response, status
 
 from app.core.config import Settings, get_settings
-from app.core.deps import AuthServiceDep, CurrentUserDep
-from app.schemas.auth import LoginIn, MeOut, TokenOut
+from app.core.deps import AuthServiceDep, CurrentUserDep, SignupServiceDep
+from app.schemas.auth import LoginIn, MeOut, SignupIn, SignupOut, TokenOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -75,3 +75,8 @@ async def logout(
 ) -> None:
     await auth.logout(current.scope, refresh_cookie)
     clear_refresh_cookie(response, settings)
+
+
+@router.post("/signup", status_code=status.HTTP_201_CREATED, response_model=SignupOut)
+async def signup(body: SignupIn, service: SignupServiceDep) -> SignupOut:
+    return await service.signup(body.invite_code, body.email, body.password)
