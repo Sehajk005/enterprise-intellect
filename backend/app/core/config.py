@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     admin_token_ttl_min: PositiveInt = 15
     passkey_max_attempts: PositiveInt = 5
     passkey_lock_min: PositiveInt = 15
-    invite_ttl_days: PositiveInt = 7
+    invite_ttl_days: int = Field(default=7, ge=1, le=30)
 
     # --- Seed --------------------------------------------------------------------------------
     seed_org_name: str = "Acme Corp"

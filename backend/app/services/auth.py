@@ -8,9 +8,12 @@ import anyio
 import anyio.to_thread
 from pydantic import SecretStr
 
+from app.core.clock import Clock, utc_now
 from app.core.config import Settings
 from app.core.errors import (
+    EmailTakenError,
     InvalidCredentialsError,
+    InviteInvalidError,
     RefreshTokenReusedError,
     SessionEndedError,
     UnauthorizedError,
@@ -21,14 +24,18 @@ from app.core.security import (
     decode_access_token,
     dummy_password_hash,
     generate_refresh_token,
+    hash_invite_code,
+    hash_password,
     hash_refresh_token,
+    is_well_formed_invite_code,
     verify_password,
 )
 from app.models import User
 from app.models.enums import UserRole
+from app.repositories.invites import InviteRepository
 from app.repositories.refresh_tokens import RefreshTokenRepository
 from app.repositories.users import UserRepository
-from app.schemas.auth import MeOut
+from app.schemas.auth import MeOut, SignupOut
 
 # Max concurrent logins. Each does argon2 verifies at 64 MiB, so this caps memory; a waiting login
 # holds no DB connection because it queues here before its first query.
@@ -164,3 +171,36 @@ class AuthService:
         if user is None:
             raise UnauthorizedError()
         return CurrentUser(user=user, scope=_scope_of(user))
+
+
+class SignupService:
+    def __init__(
+        self, users: UserRepository, invites: InviteRepository, *, clock: Clock = utc_now
+    ) -> None:
+        self._users = users
+        self._invites = invites
+        self._clock = clock
+
+    async def signup(self, invite_code: str, email: str, password: SecretStr) -> SignupOut:
+        if not is_well_formed_invite_code(invite_code):
+            raise InviteInvalidError()
+        code_hash = hash_invite_code(invite_code)
+        async with _LOGIN_GATE:  # shared argon2 memory cap; no DB connection held while waiting
+            password_hash = await anyio.to_thread.run_sync(
+                hash_password, password.get_secret_value()
+            )
+        now = self._clock()
+        invite = await self._invites.get_by_hash_for_update(code_hash)  # row lock
+        if invite is None or invite.used_at is not None or invite.expires_at <= now:
+            raise InviteInvalidError()
+        scope = Scope(
+            organization_id=invite.organization_id,  # org comes from the invite row only
+            user_id=uuid.uuid4(),
+            role=UserRole.USER,
+        )
+        user = await self._users.create_user(scope, email=email, password_hash=password_hash)
+        if user is None:
+            raise EmailTakenError()  # get_db rolls back: the invite stays unused
+        if not await self._invites.mark_used(scope, invite.id, at=now):
+            raise InviteInvalidError()  # defensive; unreachable under the row lock
+        return SignupOut(id=user.id, email=user.email, role="user")

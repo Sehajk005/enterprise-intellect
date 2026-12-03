@@ -257,3 +257,15 @@ def test_env_file_is_read_and_environment_wins(
     monkeypatch.setenv("TOP_K", "8")
 
     assert load_settings().top_k == 8
+
+
+def test_invite_ttl_days_bounded_1_to_30(monkeypatch: pytest.MonkeyPatch) -> None:
+    for bad in ("0", "31"):
+        monkeypatch.setenv("INVITE_TTL_DAYS", bad)
+        with pytest.raises(ConfigError, match="INVITE_TTL_DAYS"):
+            load_settings()
+    for good in ("1", "30"):
+        monkeypatch.setenv("INVITE_TTL_DAYS", good)
+        assert load_settings().invite_ttl_days == int(good)
+    monkeypatch.delenv("INVITE_TTL_DAYS")
+    assert load_settings().invite_ttl_days == 7

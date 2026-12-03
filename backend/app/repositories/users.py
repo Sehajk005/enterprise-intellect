@@ -5,9 +5,11 @@ from datetime import datetime
 from typing import Any, cast
 
 from sqlalchemy import ColumnElement, CursorResult, case, or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.core.scope import Scope
 from app.models import Organization, User
+from app.models.enums import UserRole
 from app.repositories.base import BaseRepository
 
 
@@ -91,3 +93,19 @@ class UserRepository(BaseRepository[User]):
             select(User).where(User.email == email).order_by(User.created_at, User.id)
         )
         return list(result.scalars())
+
+    async def create_user(self, scope: Scope, *, email: str, password_hash: str) -> User | None:
+        """Insert a role-`user` account with id scope.user_id in scope's org (signup; no role
+        parameter by design). None if the email already exists in that org."""
+        self._require_scope(scope)
+        row = User(
+            id=scope.user_id, email=email, password_hash=password_hash, role=UserRole.USER.value
+        )
+        try:
+            async with self._session.begin_nested():  # SAVEPOINT keeps the session usable
+                await self.add(scope, row)
+        except IntegrityError as exc:
+            if '"uq_users_organization_id_email"' in str(exc.orig):
+                return None
+            raise
+        return row

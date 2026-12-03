@@ -24,6 +24,8 @@ Available today:
 - Email and password sign-in with short-lived JWT access tokens and a rotating refresh token kept in an HttpOnly cookie; reuse of a rotated refresh token revokes the whole session chain.
 - Auth endpoints under `/api/v1/auth`: `login`, `refresh`, `me` (current user, organisation and role) and `logout`.
 - Admin passkey: admins set a separate passkey (`POST /api/v1/admin/passkey`) and unlock an admin session with it (`POST /api/v1/admin/unlock`), which returns a short-lived admin token. Repeated wrong attempts lock the account for a configurable period, and unlock requests are rate limited. Admin console routes require an unlocked session.
+- Invites: an unlocked admin creates a single-use invite code with a configurable expiry (`POST /api/v1/admin/invites`).
+- Invite-based signup (`POST /api/v1/auth/signup`): a new user joins the inviting organisation with an invite code, email and a confirmed password. The role and organisation always come from the invite, never from the request.
 - Server-side role resolution: the caller's role is read from the database on each request, never trusted from the token.
 - Seed script that creates an organisation and its first admin, with optional demo users across two organisations for isolation testing.
 - React + TypeScript frontend shell served by Vite.
@@ -206,7 +208,8 @@ docker-compose.yml local stack
 - [x] Seed script for organisation, admin and demo users
 - [x] Sign-in, sessions and current-user endpoint
 - [x] Admin passkey, unlock sessions and lockout
-- [ ] Invites and admin user management
+- [x] Invite creation and invite-based signup
+- [ ] Admin user management
 - [ ] Document upload and parsing (PDF, DOCX, text)
 - [ ] Chunking, embeddings and vector search
 - [ ] Grounded chat with citations and a fixed reply when nothing relevant is found
