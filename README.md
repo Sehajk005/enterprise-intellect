@@ -23,6 +23,7 @@ Available today:
 - Argon2 password hashing.
 - Email and password sign-in with short-lived JWT access tokens and a rotating refresh token kept in an HttpOnly cookie; reuse of a rotated refresh token revokes the whole session chain.
 - Auth endpoints under `/api/v1/auth`: `login`, `refresh`, `me` (current user, organisation and role) and `logout`.
+- Admin passkey: admins set a separate passkey (`POST /api/v1/admin/passkey`) and unlock an admin session with it (`POST /api/v1/admin/unlock`), which returns a short-lived admin token. Repeated wrong attempts lock the account for a configurable period, and unlock requests are rate limited. Admin console routes require an unlocked session.
 - Server-side role resolution: the caller's role is read from the database on each request, never trusted from the token.
 - Seed script that creates an organisation and its first admin, with optional demo users across two organisations for isolation testing.
 - React + TypeScript frontend shell served by Vite.
@@ -38,7 +39,7 @@ Available today:
 | --------------- | ---------------------------------------------------------------------------- |
 | Backend         | Python 3.12, FastAPI, Pydantic v2                                            |
 | Database        | PostgreSQL 16, SQLAlchemy 2 (async), asyncpg, Alembic                        |
-| Auth primitives | argon2-cffi                                                                  |
+| Auth primitives | argon2-cffi, PyJWT                                                           |
 | Frontend        | React, TypeScript (strict), Vite, TanStack Query, Tailwind CSS, shadcn/ui    |
 | Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose |
 | Planned         | Pinecone (vector search), Google Gemini (answers and embeddings)             |
@@ -204,6 +205,7 @@ docker-compose.yml local stack
 - [x] Tenant-scoped data access
 - [x] Seed script for organisation, admin and demo users
 - [x] Sign-in, sessions and current-user endpoint
+- [x] Admin passkey, unlock sessions and lockout
 - [ ] Invites and admin user management
 - [ ] Document upload and parsing (PDF, DOCX, text)
 - [ ] Chunking, embeddings and vector search

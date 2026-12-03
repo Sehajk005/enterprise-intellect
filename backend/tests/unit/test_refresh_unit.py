@@ -64,6 +64,9 @@ def test_session_ended_error_shape() -> None:
     assert err.commit_on_error is False
 
 
+_COMMITTING = {"RefreshTokenReusedError", "PasskeyRejectedError", "AdminLockedError"}
+
+
 def test_only_reused_error_commits_on_error() -> None:
     err = RefreshTokenReusedError()
     assert isinstance(err, SessionEndedError)
@@ -71,7 +74,8 @@ def test_only_reused_error_commits_on_error() -> None:
     assert err.commit_on_error is True
     assert AppError.commit_on_error is False
     for name, cls in inspect.getmembers(errors, inspect.isclass):
-        if issubclass(cls, AppError) and cls is not RefreshTokenReusedError:
+        # 1.5.3 adds two more: the passkey failure count and the lock must persist with the error.
+        if issubclass(cls, AppError) and cls.__name__ not in _COMMITTING:
             assert cls.commit_on_error is False, name
 
 

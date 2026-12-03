@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     access_token_ttl_min: PositiveInt = 15
     refresh_token_ttl_days: PositiveInt = 7
-    admin_token_ttl_min: PositiveInt = 10
+    admin_token_ttl_min: PositiveInt = 15
     passkey_max_attempts: PositiveInt = 5
     passkey_lock_min: PositiveInt = 15
     invite_ttl_days: PositiveInt = 7

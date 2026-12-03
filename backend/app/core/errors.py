@@ -56,6 +56,23 @@ class InvalidCredentialsError(UnauthorizedError):
     default_message = "Email or password is incorrect"
 
 
+class PasskeyRejectedError(InvalidCredentialsError):
+    commit_on_error = True  # the failure count and audit row must persist with the 401
+
+
+class AdminLockedError(AppError):
+    status_code = 423
+    default_code = "admin_locked"
+    default_message = "Admin Mode is locked for 15 minutes."
+    commit_on_error = True  # the lock and the audit row must persist with the 423
+
+
+class RateLimitedError(AppError):
+    status_code = 429
+    default_code = "rate_limited"
+    default_message = "Too many attempts, try again shortly."
+
+
 class SessionEndedError(UnauthorizedError):
     default_message = "Your session has ended. Please log in again."
 
@@ -68,6 +85,11 @@ class ForbiddenError(AppError):
     status_code = 403
     default_code = "forbidden"
     default_message = "You don't have permission to do that."
+
+
+class AdminSessionRequiredError(ForbiddenError):
+    default_code = "admin_session_required"
+    default_message = "Unlock Admin Mode to continue."
 
 
 class NotFoundError(AppError):

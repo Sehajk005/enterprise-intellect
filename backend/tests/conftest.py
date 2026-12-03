@@ -35,6 +35,7 @@ os.environ.setdefault("PINECONE_API_KEY", "test-pinecone-key")
 # pragma: allowlist nextline secret
 os.environ.setdefault("SEED_ADMIN_PASSWORD", "test-seed-admin-password")
 
+from app.core.rate_limit import limiter
 from app.main import create_app
 
 # Admin connection (to the default "postgres" database) used only to create/drop test DBs.
@@ -59,6 +60,14 @@ def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     config.get_settings.cache_clear()
     yield
     config.get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits() -> Iterator[None]:
+    """The unlock limiter is process-global; clear its counts around every test."""
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture(autouse=True)

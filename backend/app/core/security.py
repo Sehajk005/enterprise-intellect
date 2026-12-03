@@ -1,4 +1,6 @@
-"""Password hashing (argon2id, TRD section 8) and access tokens (HS256 JWT, TRD section 10)."""
+"""Password hashing (argon2id, TRD section 8), access tokens and elevated admin tokens (HS256 JWT,
+TRD section 10).
+"""
 
 import functools
 import hashlib
@@ -13,15 +15,17 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from app.core.config import Settings
-from app.core.errors import UnauthorizedError
+from app.core.errors import AdminSessionRequiredError, UnauthorizedError
 from app.models.enums import UserRole
 
 _hasher = PasswordHasher()
 
 ACCESS_TOKEN_ALGORITHM: Final = "HS256"
 ACCESS_TOKEN_LEEWAY_SECONDS: Final = 5
+ADMIN_TOKEN_SCOPE: Final = "admin"
 REFRESH_TOKEN_BYTES: Final = 32  # 256 bits (NFR-1.4-01)
 _REQUIRED_CLAIMS: Final = ("sub", "org", "role", "exp", "jti")
+_ADMIN_REQUIRED_CLAIMS: Final = ("sub", "org", "scope", "exp")
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +34,13 @@ class AccessClaims:
     organization_id: uuid.UUID
     role: UserRole
     jti: str
+    expires_at: datetime  # aware UTC
+
+
+@dataclass(frozen=True, slots=True)
+class AdminClaims:
+    user_id: uuid.UUID
+    organization_id: uuid.UUID
     expires_at: datetime  # aware UTC
 
 
@@ -50,6 +61,27 @@ def create_access_token(
         "role": UserRole(role).value,
         "exp": int(expires.timestamp()),
         "jti": uuid.uuid4().hex,
+    }
+    return jwt.encode(
+        payload, settings.jwt_secret.get_secret_value(), algorithm=ACCESS_TOKEN_ALGORITHM
+    )
+
+
+def create_admin_token(
+    settings: Settings,
+    *,
+    user_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    now: datetime | None = None,
+) -> str:
+    """Sign an elevated admin token (TRD 10); ``now`` lets tests mint expired tokens."""
+    issued = now or datetime.now(UTC)
+    expires = issued + timedelta(minutes=settings.admin_token_ttl_min)
+    payload = {
+        "sub": str(user_id),
+        "org": str(organization_id),
+        "scope": ADMIN_TOKEN_SCOPE,
+        "exp": int(expires.timestamp()),
     }
     return jwt.encode(
         payload, settings.jwt_secret.get_secret_value(), algorithm=ACCESS_TOKEN_ALGORITHM
@@ -79,6 +111,28 @@ def decode_access_token(settings: Settings, token: str) -> AccessClaims:
     except (jwt.PyJWTError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         # from None: no exception chain, so the token can never reach a log through it.
         raise UnauthorizedError() from None
+
+
+def decode_admin_token(settings: Settings, token: str) -> AdminClaims:
+    """Verify an elevated admin token (TRD 10); every failure is the same AdminSessionRequiredError."""
+    try:
+        data = jwt.decode(
+            token,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=[ACCESS_TOKEN_ALGORITHM],
+            options={"require": list(_ADMIN_REQUIRED_CLAIMS)},
+            leeway=ACCESS_TOKEN_LEEWAY_SECONDS,
+        )
+        if data["scope"] != ADMIN_TOKEN_SCOPE:
+            raise ValueError("not an admin token")
+        return AdminClaims(
+            user_id=uuid.UUID(data["sub"]),
+            organization_id=uuid.UUID(data["org"]),
+            expires_at=datetime.fromtimestamp(data["exp"], tz=UTC),
+        )
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        # from None: no exception chain, so the token can never reach a log through it.
+        raise AdminSessionRequiredError() from None
 
 
 def hash_password(password: str) -> str:
