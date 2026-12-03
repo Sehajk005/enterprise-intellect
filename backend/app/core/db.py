@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import Settings
+from app.core.errors import AppError
 
 
 def build_engine(settings: Settings) -> AsyncEngine:
@@ -52,8 +53,15 @@ async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
         try:
             yield session
             await session.commit()
-        except Exception:
-            await session.rollback()
+        except Exception as exc:
+            if isinstance(exc, AppError) and exc.commit_on_error:
+                try:
+                    await session.commit()
+                except Exception:
+                    await session.rollback()
+                    raise
+            else:
+                await session.rollback()
             raise
 
 

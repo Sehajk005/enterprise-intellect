@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast, get_type_hints
+from typing import Any, Final, cast, get_type_hints
 
 import pytest
 from mypy import api as mypy_api
@@ -96,6 +96,17 @@ async def test_public_methods_reject_missing_scope_at_runtime(method: str) -> No
         await _UNSCOPED_CALLS[method](repo)
 
 
+# Plan 1.4.3 Q1: pre-authentication login lookup, there is no token yet, so no Scope.
+# Plan 1.4.4 Q2: pre-authentication refresh lookup: the cookie is the credential, no Scope yet.
+# Exact dotted names only; each entry must still exist (checked below).
+_UNSCOPED_ALLOWLIST: Final[frozenset[str]] = frozenset(
+    {
+        "app.repositories.users.UserRepository.list_by_email_any_org",
+        "app.repositories.refresh_tokens.RefreshTokenRepository.get_by_hash_with_user",
+    }
+)
+
+
 # R5
 def test_every_repository_method_takes_scope_first() -> None:
     modules = [
@@ -103,6 +114,7 @@ def test_every_repository_method_takes_scope_first() -> None:
         for info in pkgutil.walk_packages(app.repositories.__path__, "app.repositories.")
     ]
     checked: set[str] = set()
+    exempted: set[str] = set()
     for module in modules:
         for _, cls in inspect.getmembers(module, inspect.isclass):
             if cls.__module__ != module.__name__:
@@ -118,11 +130,17 @@ def test_every_repository_method_takes_scope_first() -> None:
                 if not inspect.isfunction(attr):
                     continue
                 where = f"{cls.__module__}.{cls.__qualname__}.{name}"
+                if where in _UNSCOPED_ALLOWLIST:
+                    exempted.add(where)
+                    continue
                 params = list(inspect.signature(attr).parameters)[skip:]
                 assert params[:1] == ["scope"], f"{where}: first parameter must be scope"
                 assert get_type_hints(attr).get("scope") is Scope, f"{where}: scope: Scope"
                 checked.add(name)
     assert {"get", "get_or_raise", "list_all", "add", "delete"} <= checked
+    assert exempted == _UNSCOPED_ALLOWLIST, (
+        f"stale allowlist entries: {_UNSCOPED_ALLOWLIST - exempted}"
+    )
 
 
 _SNIPPET_HEADER = """\

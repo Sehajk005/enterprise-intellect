@@ -23,6 +23,8 @@ class AppError(Exception):
     status_code: ClassVar[int] = 500
     default_code: ClassVar[str] = "internal_error"
     default_message: ClassVar[str] = GENERIC_500_MESSAGE
+    # True makes get_db commit (not roll back) before re-raising, for errors whose writes must persist.
+    commit_on_error: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -47,6 +49,19 @@ class UnauthorizedError(AppError):
     status_code = 401
     default_code = "unauthorized"
     default_message = "Please log in to continue."
+
+
+class InvalidCredentialsError(UnauthorizedError):
+    default_code = "invalid_credentials"
+    default_message = "Email or password is incorrect"
+
+
+class SessionEndedError(UnauthorizedError):
+    default_message = "Your session has ended. Please log in again."
+
+
+class RefreshTokenReusedError(SessionEndedError):
+    commit_on_error = True  # the chain revocation must persist even though we return 401
 
 
 class ForbiddenError(AppError):

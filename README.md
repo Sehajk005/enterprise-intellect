@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: the foundation (API, database schema, configuration, seeding, tooling) is in place and the document and chat features are being built on top of it.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: the foundation (API, database schema, configuration, seeding, authentication, tooling) is in place and the document and chat features are being built on top of it.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -21,6 +21,9 @@ Available today:
 - Postgres schema for organisations, users, invites, refresh tokens, documents, chats, messages, usage and audit logs, managed with Alembic migrations that run automatically when the backend container starts.
 - Tenant-scoped repository base class: every query is constrained by the caller's organisation and user.
 - Argon2 password hashing.
+- Email and password sign-in with short-lived JWT access tokens and a rotating refresh token kept in an HttpOnly cookie; reuse of a rotated refresh token revokes the whole session chain.
+- Auth endpoints under `/api/v1/auth`: `login`, `refresh`, `me` (current user, organisation and role) and `logout`.
+- Server-side role resolution: the caller's role is read from the database on each request, never trusted from the token.
 - Seed script that creates an organisation and its first admin, with optional demo users across two organisations for isolation testing.
 - React + TypeScript frontend shell served by Vite.
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
@@ -173,7 +176,7 @@ Backend tests live in `backend/tests/unit` and `backend/tests/integration`; fron
 backend/
   app/
     api/v1/        HTTP routes
-    core/          config, logging, errors, database, security, scope
+    core/          config, logging, errors, database, security, auth dependencies, scope
     models/        SQLAlchemy models
     repositories/  tenant-scoped data access
     services/      business logic
@@ -200,7 +203,8 @@ docker-compose.yml local stack
 - [x] Database schema and migrations
 - [x] Tenant-scoped data access
 - [x] Seed script for organisation, admin and demo users
-- [ ] Sign-in, sessions, invites and role-based access
+- [x] Sign-in, sessions and current-user endpoint
+- [ ] Invites and admin user management
 - [ ] Document upload and parsing (PDF, DOCX, text)
 - [ ] Chunking, embeddings and vector search
 - [ ] Grounded chat with citations and a fixed reply when nothing relevant is found

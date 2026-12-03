@@ -1,9 +1,84 @@
-"""Password hashing with argon2id (argon2-cffi defaults). TRD section 8."""
+"""Password hashing (argon2id, TRD section 8) and access tokens (HS256 JWT, TRD section 10)."""
 
+import functools
+import hashlib
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Final
+
+import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
+from app.core.config import Settings
+from app.core.errors import UnauthorizedError
+from app.models.enums import UserRole
+
 _hasher = PasswordHasher()
+
+ACCESS_TOKEN_ALGORITHM: Final = "HS256"
+ACCESS_TOKEN_LEEWAY_SECONDS: Final = 5
+REFRESH_TOKEN_BYTES: Final = 32  # 256 bits (NFR-1.4-01)
+_REQUIRED_CLAIMS: Final = ("sub", "org", "role", "exp", "jti")
+
+
+@dataclass(frozen=True, slots=True)
+class AccessClaims:
+    user_id: uuid.UUID
+    organization_id: uuid.UUID
+    role: UserRole
+    jti: str
+    expires_at: datetime  # aware UTC
+
+
+def create_access_token(
+    settings: Settings,
+    *,
+    user_id: uuid.UUID,
+    organization_id: uuid.UUID,
+    role: UserRole,
+    now: datetime | None = None,
+) -> str:
+    """Sign an access token; ``now`` exists so tests can mint expired tokens."""
+    issued = now or datetime.now(UTC)
+    expires = issued + timedelta(minutes=settings.access_token_ttl_min)
+    payload = {
+        "sub": str(user_id),
+        "org": str(organization_id),
+        "role": UserRole(role).value,
+        "exp": int(expires.timestamp()),
+        "jti": uuid.uuid4().hex,
+    }
+    return jwt.encode(
+        payload, settings.jwt_secret.get_secret_value(), algorithm=ACCESS_TOKEN_ALGORITHM
+    )
+
+
+def decode_access_token(settings: Settings, token: str) -> AccessClaims:
+    """Verify and parse a token; every failure is the same ``UnauthorizedError``."""
+    try:
+        data = jwt.decode(
+            token,
+            settings.jwt_secret.get_secret_value(),
+            algorithms=[ACCESS_TOKEN_ALGORITHM],
+            options={"require": list(_REQUIRED_CLAIMS)},
+            leeway=ACCESS_TOKEN_LEEWAY_SECONDS,
+        )
+        jti = data["jti"]
+        if not isinstance(jti, str) or not jti:
+            raise ValueError("bad jti")
+        return AccessClaims(
+            user_id=uuid.UUID(data["sub"]),
+            organization_id=uuid.UUID(data["org"]),
+            role=UserRole(data["role"]),
+            jti=jti,
+            expires_at=datetime.fromtimestamp(data["exp"], tz=UTC),
+        )
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        # from None: no exception chain, so the token can never reach a log through it.
+        raise UnauthorizedError() from None
 
 
 def hash_password(password: str) -> str:
@@ -12,8 +87,24 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password_hash: str, password: str) -> bool:
-    """True if ``password`` matches ``password_hash``; False for a mismatch or a bad hash."""
+    """True if ``password`` matches ``password_hash``; False for a mismatch, a bad hash or unencodable text."""
     try:
         return _hasher.verify(password_hash, password)
-    except (VerifyMismatchError, VerificationError, InvalidHashError):
+    except (VerifyMismatchError, VerificationError, InvalidHashError, UnicodeEncodeError):
         return False
+
+
+def generate_refresh_token() -> str:
+    """A new random 256-bit refresh token (43 URL-safe characters)."""
+    return secrets.token_urlsafe(REFRESH_TOKEN_BYTES)
+
+
+def hash_refresh_token(token: str) -> str:
+    """SHA-256 hex digest; only this is stored, never the token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@functools.cache
+def dummy_password_hash() -> str:
+    """An argon2id hash nobody can match, so unknown-email logins cost one verify too."""
+    return hash_password(secrets.token_urlsafe(32))
