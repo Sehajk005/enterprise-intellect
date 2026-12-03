@@ -8,6 +8,7 @@
 """
 
 import asyncio
+import logging
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -15,8 +16,26 @@ from collections.abc import AsyncIterator, Iterator
 import asyncpg
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from app.core import config
+
+# Fake values for the required settings so the app can be imported (and CI can run) without a
+# real .env. setdefault: anything already in the environment wins. Never real keys.
+os.environ.setdefault("APP_ENV", "test")
+# pragma: allowlist nextline secret
+os.environ.setdefault("JWT_SECRET", "test-only-jwt-secret-0123456789abcdef")
+# pragma: allowlist nextline secret
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5434/ei")
+# pragma: allowlist nextline secret
+os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
+# pragma: allowlist nextline secret
+os.environ.setdefault("PINECONE_API_KEY", "test-pinecone-key")
+# pragma: allowlist nextline secret
+os.environ.setdefault("SEED_ADMIN_PASSWORD", "test-seed-admin-password")
+
+from app.core.rate_limit import limiter
 from app.main import create_app
 
 # Admin connection (to the default "postgres" database) used only to create/drop test DBs.
@@ -32,6 +51,40 @@ async def _admin_execute(statement: str) -> None:
         await conn.execute(statement)
     finally:
         await conn.close()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Tests ignore the developer's .env and never see another test's cached Settings."""
+    monkeypatch.setattr(config, "ENV_FILE", None)
+    config.get_settings.cache_clear()
+    yield
+    config.get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits() -> Iterator[None]:
+    """The unlock limiter is process-global; clear its counts around every test."""
+    limiter.reset()
+    yield
+    limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging() -> Iterator[None]:
+    """configure_logging() mutates global logger state; undo it after every test."""
+    saved = []
+    for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+        lg = logging.getLogger(name)
+        saved.append((lg, list(lg.handlers), lg.level, lg.propagate, lg.disabled))
+    factory = logging.getLogRecordFactory()
+    yield
+    logging.setLogRecordFactory(factory)
+    for lg, handlers, level, propagate, disabled in saved:
+        lg.handlers = handlers
+        lg.setLevel(level)
+        lg.propagate = propagate
+        lg.disabled = disabled
 
 
 @pytest.fixture
@@ -56,6 +109,18 @@ def test_database_name() -> Iterator[str]:
 def database_url(test_database_name: str) -> str:
     base = ADMIN_DSN.rsplit("/", 1)[0]
     return base.replace("postgresql://", "postgresql+asyncpg://", 1) + f"/{test_database_name}"
+
+
+@pytest.fixture
+async def db_app(database_url: str, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FastAPI]:
+    """An app whose DATABASE_URL points at the throwaway test database."""
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    config.get_settings.cache_clear()
+    app = create_app()
+    try:
+        yield app
+    finally:
+        await app.state.db_engine.dispose()
 
 
 @pytest.fixture

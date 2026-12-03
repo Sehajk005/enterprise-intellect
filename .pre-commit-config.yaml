@@ -14,12 +14,16 @@ repos:
         args: [--fix]
       - id: ruff-format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+  # Runs the project's own mypy (same env and command as CI) so it sees
+  # sqlalchemy/alembic and doesn't confuse backend/alembic/ with the package.
+  - repo: local
     hooks:
       - id: mypy
-        files: ^backend/
-        additional_dependencies: []
+        name: mypy
+        entry: uv run --directory backend mypy app tests
+        language: system
+        files: ^backend/.*\.py$
+        pass_filenames: false
 
   - repo: https://github.com/pre-commit/mirrors-eslint
     rev: v10.15.0

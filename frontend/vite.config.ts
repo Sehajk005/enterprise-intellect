@@ -23,5 +23,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/setupTests.ts"],
     globals: true,
+    // userEvent-heavy jsdom tests (Radix dialogs, forms) exceed 5 s when the suite runs in parallel.
+    testTimeout: 20_000,
   },
 });
