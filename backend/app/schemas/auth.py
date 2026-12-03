@@ -14,6 +14,22 @@ PASSWORD_MIN_LENGTH: Final = 10
 
 NewPassword = Annotated[SecretStr, Field(min_length=PASSWORD_MIN_LENGTH)]
 
+PASSKEY_MIN_LENGTH: Final = 8
+
+
+def _utf8_encodable(value: SecretStr) -> SecretStr:
+    try:
+        value.get_secret_value().encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("must be valid text") from None  # static, never echoes input
+    return value
+
+
+class PasskeyIn(BaseModel):
+    passkey: Annotated[
+        SecretStr, Field(min_length=PASSKEY_MIN_LENGTH), AfterValidator(_utf8_encodable)
+    ]
+
 
 def _no_nul(value: str) -> str:
     if "\x00" in value:
@@ -46,3 +62,8 @@ class MeOut(BaseModel):
     organization_name: str
     passkey_set: bool  # admins only; False for users
     must_change_password: bool
+
+
+class AdminTokenOut(BaseModel):
+    admin_token: str
+    expires_in: int  # seconds
