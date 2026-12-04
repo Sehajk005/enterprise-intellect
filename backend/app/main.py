@@ -15,12 +15,14 @@ from app.core.db import build_engine, build_sessionmaker
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestIdMiddleware
+from app.providers import get_vector_index
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     await app.state.db_engine.dispose()
+    await app.state.vector_index.aclose()
 
 
 def create_app() -> FastAPI:
@@ -31,6 +33,7 @@ def create_app() -> FastAPI:
     app.state.settings = settings
     app.state.db_engine = build_engine(settings)
     app.state.db_sessionmaker = build_sessionmaker(app.state.db_engine)
+    app.state.vector_index = get_vector_index(settings)
     register_exception_handlers(app)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(ping_router, prefix="/api/v1")

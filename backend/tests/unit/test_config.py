@@ -269,3 +269,51 @@ def test_invite_ttl_days_bounded_1_to_30(monkeypatch: pytest.MonkeyPatch) -> Non
         assert load_settings().invite_ttl_days == int(good)
     monkeypatch.delenv("INVITE_TTL_DAYS")
     assert load_settings().invite_ttl_days == 7
+
+
+# --- embedding instructions and limits (spec 2.1.2, test 28) --------------------------------
+
+
+def test_embedding_instruction_and_limits_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "EMBEDDING_DOC_INSTRUCTION",
+        "EMBEDDING_QUERY_INSTRUCTION",
+        "EMBEDDING_BATCH_SIZE",
+        "EMBEDDING_TIMEOUT_S",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = load_settings()
+
+    assert settings.embedding_doc_instruction == "title: none | text: {text}"
+    assert settings.embedding_query_instruction == "task: search result | query: {text}"
+    assert settings.embedding_batch_size == 100
+    assert settings.embedding_timeout_s == 30.0
+
+
+@pytest.mark.parametrize("name", ["EMBEDDING_DOC_INSTRUCTION", "EMBEDDING_QUERY_INSTRUCTION"])
+@pytest.mark.parametrize("value", ["no placeholder here", "{text} and {text}"])
+def test_embedding_instruction_needs_text_placeholder_exactly_once(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigError, match=name):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDING_BATCH_SIZE", "0"),
+        ("EMBEDDING_BATCH_SIZE", "101"),
+        ("EMBEDDING_TIMEOUT_S", "0"),
+    ],
+)
+def test_embedding_limits_are_bounded(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigError, match=name):
+        load_settings()

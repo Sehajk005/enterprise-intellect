@@ -4,7 +4,13 @@
 - ``database_url`` / ``test_database_name`` / ``db_engine``: a throwaway Postgres
   database created once per test session on the Compose ``db`` service and dropped
   at the end. If Postgres is unreachable, tests that use it are skipped with a hint.
-- Fake providers live in ``tests/fakes`` (filled in 2.1.5).
+- Providers: ``PROVIDERS=fake`` is the suite default, so the factories return the in-process
+  fakes (``app/providers/fake_*.py``, re-exported from ``tests/fakes``; the LLM fake arrives in
+  3.2.1). Tests marked ``live`` get ``PROVIDERS=live``; ``use_live_providers`` does the same for
+  one test.
+- ``_network_policy`` (autouse): every non-live test runs behind ``tests.network_guard``, which
+  blocks anything but loopback and the test database. ``network_guard`` is for tests that
+  expect a block.
 """
 
 import asyncio
@@ -34,9 +40,13 @@ os.environ.setdefault("GEMINI_API_KEY", "test-gemini-key")
 os.environ.setdefault("PINECONE_API_KEY", "test-pinecone-key")
 # pragma: allowlist nextline secret
 os.environ.setdefault("SEED_ADMIN_PASSWORD", "test-seed-admin-password")
+# The suite always runs on the in-process fakes; `live`-marked tests and the
+# `use_live_providers` fixture switch back per test (see _network_policy).
+os.environ["PROVIDERS"] = "fake"
 
 from app.core.rate_limit import limiter
 from app.main import create_app
+from tests.network_guard import NetworkGuard, allowed_hosts, wants_live_network
 
 # Admin connection (to the default "postgres" database) used only to create/drop test DBs.
 # Defaults match docker-compose.yml's db service published on localhost:5434.
@@ -59,6 +69,39 @@ def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(config, "ENV_FILE", None)
     config.get_settings.cache_clear()
     yield
+    config.get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _network_policy(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, _isolated_settings: None
+) -> Iterator[NetworkGuard | None]:
+    """Live tests use the live providers; every other test is offline (loopback + test DB only)."""
+    if wants_live_network(request.node):
+        monkeypatch.setenv("PROVIDERS", "live")
+        config.get_settings.cache_clear()
+        yield None
+        return
+    guard = NetworkGuard(allowed_hosts([ADMIN_DSN, os.environ["DATABASE_URL"]]))
+    guard.install(monkeypatch)
+    yield guard
+    guard.assert_clean()
+
+
+@pytest.fixture
+def network_guard(_network_policy: NetworkGuard | None) -> NetworkGuard:
+    """The active guard, for a test that expects a block (it then does not fail at teardown)."""
+    if _network_policy is None:
+        pytest.skip("live test: the network guard is off")
+    _network_policy.expected = True
+    return _network_policy
+
+
+@pytest.fixture
+def use_live_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the provider factories return the live classes. The guard stays on: they must
+    still build without any I/O."""
+    monkeypatch.setenv("PROVIDERS", "live")
     config.get_settings.cache_clear()
 
 

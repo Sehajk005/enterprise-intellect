@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from app.core import config
 from app.core.db import ping_database
 from app.main import create_app
+from tests.fakes.vector_index import InMemoryVectorIndex
 
 pytestmark = pytest.mark.integration
 
@@ -25,11 +26,24 @@ def _bad_url(database_url: str) -> tuple[str, str]:
 
 
 async def test_health_200_when_db_up(db_app: FastAPI) -> None:
+    db_app.state.vector_index = InMemoryVectorIndex()
     async with _client(db_app) as c:
         r = await c.get("/api/v1/health")
     assert r.status_code == 200
-    assert r.json() == {"postgres": "ok"}
+    assert r.json() == {"postgres": "ok", "pinecone": "ok"}
     assert "X-Request-ID" in r.headers
+
+
+async def test_health_503_naming_pinecone_when_index_down_and_db_up(db_app: FastAPI) -> None:
+    fake = InMemoryVectorIndex()
+    fake.fail_with = RuntimeError("pinecone is down")
+    db_app.state.vector_index = fake
+    async with _client(db_app) as c:
+        r = await c.get("/api/v1/health")
+    assert r.status_code == 503
+    assert r.json() == {"postgres": "ok", "pinecone": "error"}
+    assert "pinecone is down" not in r.text
+    assert db_app.state.db_engine.pool.checkedout() == 0
 
 
 @pytest.fixture
@@ -40,6 +54,7 @@ async def bad_db_app(
     monkeypatch.setenv("DATABASE_URL", url)
     config.get_settings.cache_clear()
     app = create_app()
+    app.state.vector_index = InMemoryVectorIndex()  # never reach the real Pinecone
     try:
         yield app, name
     finally:
@@ -51,16 +66,17 @@ async def test_health_503_when_database_name_is_wrong(bad_db_app: tuple[FastAPI,
     async with _client(app) as c:
         r = await c.get("/api/v1/health")
     assert r.status_code == 503
-    assert r.json() == {"postgres": "error"}
+    assert r.json() == {"postgres": "error", "pinecone": "ok"}
     assert name not in r.text
 
 
 async def test_health_releases_connection_and_repeats(db_app: FastAPI) -> None:
+    db_app.state.vector_index = InMemoryVectorIndex()
     async with _client(db_app) as c:
         for _ in range(2):
             r = await c.get("/api/v1/health")
             assert r.status_code == 200
-            assert r.json() == {"postgres": "ok"}
+            assert r.json() == {"postgres": "ok", "pinecone": "ok"}
             assert db_app.state.db_engine.pool.checkedout() == 0
 
 
