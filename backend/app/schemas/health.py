@@ -9,6 +9,7 @@ HealthStatus = Literal["ok", "error"]
 
 class HealthOut(BaseModel):
     postgres: HealthStatus
+    pinecone: HealthStatus
 
     @property
     def healthy(self) -> bool:

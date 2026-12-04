@@ -1,4 +1,4 @@
-"""GET /api/v1/health: public liveness of dependencies (Postgres now, Pinecone in 2.1.3)."""
+"""GET /api/v1/health: public liveness of dependencies (Postgres and Pinecone)."""
 
 import functools
 from typing import Annotated
@@ -15,7 +15,10 @@ router = APIRouter()
 
 def get_health_service(request: Request) -> HealthService:
     engine: AsyncEngine = request.app.state.db_engine
-    return HealthService(db_probe=functools.partial(ping_database, engine))
+    return HealthService(
+        db_probe=functools.partial(ping_database, engine),
+        vector_probe=request.app.state.vector_index.describe_index_stats,
+    )
 
 
 @router.get(

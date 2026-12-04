@@ -2,7 +2,7 @@
 
 from typing import Annotated, Final
 
-from fastapi import Depends
+from fastapi import BackgroundTasks, Depends, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.clock import Clock, utc_now
@@ -10,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import DbSession
 from app.core.errors import ForbiddenError
 from app.models.enums import UserRole
+from app.providers import JobRunner, get_job_runner
 from app.repositories.audit_log import AuditLogRepository
 from app.repositories.invites import InviteRepository
 from app.repositories.refresh_tokens import RefreshTokenRepository
@@ -124,3 +125,18 @@ async def require_admin_session(
 
 
 AdminSessionDep = Annotated[CurrentUser, Depends(require_admin_session)]
+
+
+def provide_job_runner(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> JobRunner:
+    return get_job_runner(
+        settings,
+        background_tasks=background_tasks,
+        sessionmaker=request.app.state.db_sessionmaker,
+    )
+
+
+JobRunnerDep = Annotated[JobRunner, Depends(provide_job_runner)]
