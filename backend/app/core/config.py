@@ -76,7 +76,7 @@ class Settings(BaseSettings):
 
     # --- Gemini ------------------------------------------------------------------------------
     gemini_api_key: SecretStr
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     embedding_model: str = "gemini-embedding-2"
     embedding_dim: PositiveInt = 3072
     llm_temperature: float = Field(default=0.2, ge=0, le=2)
@@ -97,10 +97,10 @@ class Settings(BaseSettings):
     top_k: PositiveInt = 5
     similarity_threshold: float = Field(default=0.5, ge=0, le=1)
     history_messages: NonNegativeInt = 6
-    chunker: str = "v1"
-    chunk_min_tokens: PositiveInt = 200
-    chunk_max_tokens: PositiveInt = 500
-    chunk_overlap_tokens: NonNegativeInt = 50
+    chunker: Literal["sa-1"] = "sa-1"
+    chunk_min_tokens: PositiveInt = 500
+    chunk_max_tokens: PositiveInt = 800
+    chunk_overlap_tokens: NonNegativeInt = 100
 
     # --- Files -------------------------------------------------------------------------------
     storage_dir: Path = Path("./storage")

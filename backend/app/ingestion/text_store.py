@@ -5,10 +5,10 @@ from typing import Final
 
 from app.core.errors import EMPTY_DOCUMENT_MESSAGE, UnreadableDocumentError
 from app.ingestion.parsed_document import ParsedDocument
+from app.ingestion.tokens import count_tokens
 from app.providers.storage import FileStorage
 
 TEXT_SEPARATOR: Final = "\n\n"  # between block texts when counting tokens
-CHARS_PER_TOKEN: Final = 4  # same approximation as the 2.3.1 token count
 _INVALID_CAUSE: Final = "invalid_extracted_text"
 
 
@@ -45,8 +45,7 @@ def page_count_of(doc: ParsedDocument) -> int | None:
 
 
 def token_count_of(doc: ParsedDocument) -> int:
-    chars = len(TEXT_SEPARATOR.join(b.text for b in doc.blocks))
-    return -(-chars // CHARS_PER_TOKEN)
+    return count_tokens(TEXT_SEPARATOR.join(b.text for b in doc.blocks))
 
 
 def _revalidate(doc: ParsedDocument) -> ParsedDocument:
