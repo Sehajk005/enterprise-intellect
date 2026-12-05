@@ -86,6 +86,12 @@ def test_embedding_dim_defaults_to_3072(monkeypatch: pytest.MonkeyPatch) -> None
     assert get_settings().embedding_dim == 3072
 
 
+def test_llm_model_defaults_to_gemini_3_5_flash_lite(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    assert get_settings().llm_model == "gemini-3.5-flash-lite"
+
+
 def test_env_overrides_are_applied(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TOP_K", "9")
     monkeypatch.setenv("SIMILARITY_THRESHOLD", "0.7")
@@ -175,8 +181,8 @@ def test_invalid_value_is_rejected_naming_the_variable(
 @pytest.mark.parametrize(
     ("overrides", "named"),
     [
-        ({"CHUNK_MIN_TOKENS": "600"}, "CHUNK_MIN_TOKENS"),
-        ({"CHUNK_OVERLAP_TOKENS": "200"}, "CHUNK_OVERLAP_TOKENS"),
+        ({"CHUNK_MIN_TOKENS": "900"}, "CHUNK_MIN_TOKENS"),
+        ({"CHUNK_OVERLAP_TOKENS": "500"}, "CHUNK_OVERLAP_TOKENS"),
     ],
 )
 def test_chunk_size_relationships_are_enforced(
@@ -187,6 +193,31 @@ def test_chunk_size_relationships_are_enforced(
 
     with pytest.raises(ConfigError, match=named):
         load_settings()
+
+
+@pytest.mark.parametrize("value", ["v1", "SA-1", "fixed"])
+def test_unknown_CHUNKER_fails_startup_with_config_error(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("CHUNKER", value)
+
+    with pytest.raises(ConfigError, match="CHUNKER"):
+        load_settings()
+    if value == "v1":
+        with pytest.raises(ConfigError, match="CHUNKER"):
+            create_app()
+
+
+def test_chunker_defaults_match_FS_2_3(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("CHUNKER", "CHUNK_MIN_TOKENS", "CHUNK_MAX_TOKENS", "CHUNK_OVERLAP_TOKENS"):
+        monkeypatch.delenv(key, raising=False)
+
+    settings = load_settings()
+
+    assert settings.chunker == "sa-1"
+    assert settings.chunk_min_tokens == 500
+    assert settings.chunk_max_tokens == 800
+    assert settings.chunk_overlap_tokens == 100
 
 
 # --- production guards ----------------------------------------------------------------------
