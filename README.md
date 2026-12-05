@@ -34,6 +34,7 @@ Available today:
 - Sign-up and invite screens in the web app (the matching backend endpoints are still to come).
 - Embedding provider for Gemini (`gemini-embedding-2`) with batching, timeouts and retries, a Pinecone vector index with tenant namespaces, local file storage, and a background job runner, each behind an interface and selected by configuration.
 - Usage logging of embedding calls per organisation and user.
+- Document ingestion building blocks: upload validation that checks the real file type from magic bytes (PDF, DOCX, TXT) and a size limit, text parsers for each type with page numbers and heading detection, a clear rejection of scanned PDFs without a text layer, and storage of the extracted text. Upload endpoints are still to come.
 - A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
 
@@ -51,6 +52,7 @@ Available today:
 | Frontend        | React 19, TypeScript (strict), Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui |
 | Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose               |
 | Vectors and AI  | Pinecone serverless (vector index), Google Gemini (embeddings via google-genai)            |
+| Parsing         | pypdf, python-docx                                                                         |
 | Planned         | Google Gemini answer generation                                                            |
 
 <!-- /auto:stack -->
@@ -137,7 +139,7 @@ Configuration comes from environment variables; copy `.env.example` to `.env`. V
 | `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION`                                                     | no       | Pinecone index settings                                                                                    |
 | `TOP_K`, `SIMILARITY_THRESHOLD`, `HISTORY_MESSAGES`                                                       | no       | Retrieval and grounding settings                                                                           |
 | `CHUNKER`, `CHUNK_MIN_TOKENS`, `CHUNK_MAX_TOKENS`, `CHUNK_OVERLAP_TOKENS`                                 | no       | Document chunking settings                                                                                 |
-| `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                                      | no       | File storage and size limits                                                                               |
+| `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                                      | no       | File storage, upload size limit (default 10 MB) and summary size limit                                     |
 
 <!-- /auto:config -->
 
@@ -195,6 +197,7 @@ backend/
     models/        SQLAlchemy models
     repositories/  tenant-scoped data access
     services/      business logic
+    ingestion/     file validation, PDF/DOCX/TXT parsers, extracted text store
     providers/     embeddings, vector index, file storage, job runner (live and fake)
     schemas/       Pydantic schemas
   alembic/         database migrations
@@ -229,7 +232,8 @@ docker-compose.yml local stack
 - [x] Web app shell: sign-in, navigation, theme and admin mode
 - [x] Invite creation and invite-based signup
 - [ ] Admin user management
-- [ ] Document upload and parsing (PDF, DOCX, text)
+- [x] Document parsing (PDF, DOCX, text) and upload validation
+- [ ] Document upload endpoints
 - [x] Embedding, vector index, storage and job-runner providers
 - [ ] Chunking and document ingestion into the vector index
 - [ ] Vector search for retrieval

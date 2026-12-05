@@ -117,7 +117,7 @@ def _reset_rate_limits() -> Iterator[None]:
 def _restore_logging() -> Iterator[None]:
     """configure_logging() mutates global logger state; undo it after every test."""
     saved = []
-    for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+    for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access", "pypdf"):
         lg = logging.getLogger(name)
         saved.append((lg, list(lg.handlers), lg.level, lg.propagate, lg.disabled))
     factory = logging.getLogRecordFactory()

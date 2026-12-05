@@ -15,6 +15,10 @@ from app.schemas.common import ErrorBody
 
 GENERIC_500_MESSAGE = "Something went wrong on our side. Please try again."
 _NOT_FOUND_MESSAGE = "This item doesn't exist or you don't have access."
+UNSUPPORTED_FILE_MESSAGE = "Only PDF, DOCX and TXT files up to 10 MB are supported."
+NO_TEXT_LAYER_MESSAGE = "This PDF has no readable text. Scanned PDFs aren't supported yet."
+UNREADABLE_DOCUMENT_MESSAGE = "This document failed to process. The file couldn't be read."
+EMPTY_DOCUMENT_MESSAGE = "This document failed to process. It has no readable text."
 
 logger = logging.getLogger("app.errors")
 
@@ -118,6 +122,25 @@ class UnprocessableError(AppError):
     status_code = 422
     default_code = "unprocessable"
     default_message = "The request could not be processed."
+
+
+class UnsupportedFileError(AppError):
+    status_code = 415
+    default_code = "unsupported_file"
+    default_message = UNSUPPORTED_FILE_MESSAGE
+
+
+class FileTooLargeError(UnsupportedFileError):
+    status_code = 413  # D4: size is 413, type is 415, same code
+
+
+class NoTextLayerError(UnprocessableError):
+    default_code = "no_text_layer"
+    default_message = NO_TEXT_LAYER_MESSAGE
+
+
+class UnreadableDocumentError(UnprocessableError):
+    default_message = UNREADABLE_DOCUMENT_MESSAGE
 
 
 class UpstreamUnavailableError(AppError):

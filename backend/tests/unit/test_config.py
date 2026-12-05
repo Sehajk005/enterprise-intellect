@@ -317,3 +317,11 @@ def test_embedding_limits_are_bounded(
 
     with pytest.raises(ConfigError, match=name):
         load_settings()
+
+
+def test_max_upload_mb_defaults_to_10_D12(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MAX_UPLOAD_MB", raising=False)
+    s = load_settings()
+
+    assert s.max_upload_mb == 10
+    assert s.max_upload_bytes == 10_485_760

@@ -104,7 +104,7 @@ class Settings(BaseSettings):
 
     # --- Files -------------------------------------------------------------------------------
     storage_dir: Path = Path("./storage")
-    max_upload_mb: PositiveInt = 20
+    max_upload_mb: PositiveInt = 10
     summary_max_tokens: PositiveInt = 30000
 
     # --- Validation --------------------------------------------------------------------------
