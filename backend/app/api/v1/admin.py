@@ -11,10 +11,11 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 
 from app.core.config import Settings, get_settings
 from app.core.deps import (
+    AdminDocumentServiceDep,
     AdminServiceDep,
     AdminSessionDep,
     DocumentDeletionServiceDep,
@@ -22,8 +23,8 @@ from app.core.deps import (
     require_admin_session,
 )
 from app.models.enums import DocScope
-from app.schemas.admin import InviteIn, InviteOut
-from app.schemas.documents import DocumentOut, KbCategory, OnConflict
+from app.schemas.admin import AdminDocQuery, InviteIn, InviteOut
+from app.schemas.documents import DocumentListOut, DocumentOut, KbCategory, OnConflict
 from app.services.ingestion import UploadRequest
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin_session)])
@@ -34,6 +35,15 @@ async def create_invite(
     body: InviteIn, admin: AdminSessionDep, service: AdminServiceDep
 ) -> InviteOut:
     return await service.create_invite(admin, body.expires_in_days)
+
+
+@router.get("/documents", response_model=DocumentListOut)
+async def list_kb_documents(
+    admin: AdminSessionDep,
+    service: AdminDocumentServiceDep,
+    query: Annotated[AdminDocQuery, Query()],
+) -> DocumentListOut:
+    return await service.list_documents(admin.scope, query)
 
 
 @router.post("/documents", status_code=202, response_model=DocumentOut)
