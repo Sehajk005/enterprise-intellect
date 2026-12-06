@@ -36,6 +36,7 @@ Available today:
 - Usage logging of embedding calls per organisation and user.
 - Document ingestion building blocks: upload validation that checks the real file type from magic bytes (PDF, DOCX, TXT) and a size limit, text parsers for each type with page numbers and heading detection, a clear rejection of scanned PDFs without a text layer, and storage of the extracted text. A structure-aware chunker splits extracted text along headings and paragraphs into token-sized, overlapping chunks that keep page and heading metadata.
 - Knowledge-base document management for unlocked admins under `/api/v1/admin/documents`: upload (`POST`, accepted immediately and processed in the background), retry of a failed document (`POST /{id}/retry`) and delete (`DELETE /{id}`). Uploads are checked for type and size, rejected when identical to an existing document, and can replace an earlier version or be renamed when a name already exists.
+- Admin documents page: a searchable, filterable (category and status), paginated table of knowledge-base documents (`GET /api/v1/admin/documents`) with status badges that refresh while documents are processing, an upload dialog with duplicate and rename handling, and per-row retry and delete with confirmation.
 - Background ingestion: each uploaded document is parsed, chunked, embedded and written to the vector index, then marked ready. A failure removes any partial vectors and marks the document failed with a friendly message, so it can be retried.
 - Start-up recovery: documents left mid-processing by a restart are detected when the backend starts and marked failed so they can be retried.
 - Request bodies above the upload size limit are rejected early.
@@ -215,7 +216,7 @@ frontend/
   src/
     api/           typed API client and endpoint calls
     auth/          session, token refresh, route guards, admin mode
-    components/    layout, sidebar, auth forms, admin, UI primitives
+    components/    layout, sidebar, auth forms, admin, documents, UI primitives
     pages/         login, sign-up, knowledge, documents, admin pages
     lib/           theme and shared helpers
 .github/workflows/ CI
@@ -240,6 +241,7 @@ docker-compose.yml local stack
 - [ ] Admin user management
 - [x] Document parsing (PDF, DOCX, text) and upload validation
 - [x] Knowledge-base document upload, retry and delete (admin)
+- [x] Admin document list with search, filters and live status
 - [ ] Personal document upload for members
 - [x] Embedding, vector index, storage and job-runner providers
 - [x] Structure-aware document chunking

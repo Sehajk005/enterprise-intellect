@@ -22,6 +22,7 @@ from app.repositories.refresh_tokens import RefreshTokenRepository
 from app.repositories.users import UserRepository
 from app.repositories.vectors import VectorRepository
 from app.services.admin import AdminService
+from app.services.admin_documents import AdminDocumentService
 from app.services.admin_session import AdminSessionService
 from app.services.auth import AuthService, CurrentUser, SignupService
 from app.services.document_delete import (
@@ -168,6 +169,15 @@ JobRunnerDep = Annotated[JobRunner, Depends(provide_job_runner)]
 
 def get_document_repository(session: DbSession) -> DocumentRepository:
     return DocumentRepository(session)
+
+
+def get_admin_document_service(
+    documents: Annotated[DocumentRepository, Depends(get_document_repository)],
+) -> AdminDocumentService:
+    return AdminDocumentService(documents)
+
+
+AdminDocumentServiceDep = Annotated[AdminDocumentService, Depends(get_admin_document_service)]
 
 
 def get_ingestion_service(

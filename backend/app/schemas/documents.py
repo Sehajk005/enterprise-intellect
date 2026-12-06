@@ -28,6 +28,16 @@ class DocumentOut(BaseModel):
     created_at: datetime
 
 
+ListedDocStatus = Literal["pending", "processing", "ready", "failed"]
+
+
+class DocumentListOut(BaseModel):
+    items: list[DocumentOut]
+    total: int  # rows matching the filters, all pages
+    page: int
+    page_size: int
+
+
 OnConflict = Literal["replace", "keep_both"]
 DuplicateAction = Literal["replace", "keep_both", "cancel"]
 

@@ -60,3 +60,60 @@ export interface AdminTokenOut {
   admin_token: string;
   expires_in: number;
 }
+
+export type DocumentStatus = "pending" | "processing" | "ready" | "failed";
+export type KbCategory = "HR" | "IT" | "Finance" | "Legal" | "General";
+
+/** Mirrors backend/app/schemas/documents.py DocumentOut (never a hash, path or owner id). */
+export interface DocumentOut {
+  id: string;
+  filename: string;
+  scope: "kb" | "personal";
+  status: DocumentStatus;
+  error_message: string | null;
+  category: string | null;
+  effective_date: string | null;
+  version: number;
+  page_count: number | null;
+  uploaded_by_email: string | null;
+  chat_id: string | null;
+  created_at: string;
+}
+
+export interface DocumentListOut {
+  items: DocumentOut[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminUploadInput {
+  file: File;
+  category: KbCategory;
+  /** "YYYY-MM-DD" from <input type="date">; omitted when empty. */
+  effectiveDate?: string;
+  /** Set only on a re-send from the duplicate dialog. */
+  onConflict?: OnConflict;
+  /** Used only with onConflict "keep_both". */
+  newFilename?: string;
+  /** Name the file part is sent under. Set only by a row Replace: the server matches Replace by name. */
+  filename?: string;
+}
+
+export type OnConflict = "replace" | "keep_both";
+export type DuplicateAction = "replace" | "keep_both" | "cancel";
+
+/** Mirrors backend/app/schemas/documents.py DuplicateConflict (409 details). */
+export interface DuplicateConflict {
+  kind: "duplicate_name" | "duplicate_identical";
+  existing: DocumentOut;
+  allowed_actions: DuplicateAction[];
+  suggested_filename: string | null;
+}
+
+export interface AdminDocumentFilters {
+  q?: string;
+  category?: KbCategory;
+  status?: DocumentStatus;
+  page: number;
+}

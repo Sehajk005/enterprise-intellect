@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Any, Final, NamedTuple, cast
 
-from sqlalchemy import ColumnElement, CursorResult, and_, delete, or_, select, text, update
+from sqlalchemy import ColumnElement, CursorResult, and_, delete, func, or_, select, text, update
 
 from app.core.errors import NotFoundError
 from app.core.scope import Scope
@@ -38,6 +38,31 @@ SUPERSEDABLE: Final = (DocStatus.READY, DocStatus.FAILED)
 
 def _values(statuses: Sequence[DocStatus]) -> list[str]:
     return [status.value for status in statuses]
+
+
+# The admin list never shows superseded (V3 history) or deleting rows.
+LISTED_FOR_ADMIN: Final = (
+    DocStatus.PENDING,
+    DocStatus.PROCESSING,
+    DocStatus.READY,
+    DocStatus.FAILED,
+)
+
+
+class KbListRow(NamedTuple):
+    document: Document
+    uploaded_by_email: str | None
+
+
+class KbListPage(NamedTuple):
+    rows: list[KbListRow]
+    total: int
+
+
+def _like_pattern(term: str) -> str:
+    """Substring pattern for ``ILIKE ... ESCAPE '\\'`` with ``\\``, ``%`` and ``_`` literal."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 class VersionGroupState(NamedTuple):
@@ -496,6 +521,49 @@ class DocumentRepository(BaseRepository[Document]):
         result = cast("CursorResult[Any]", await self._session.execute(statement))
         await self._session.flush()
         return result.rowcount > 0
+
+    # -- admin list (spec 2.5.1) ---------------------------------------------------------------
+    async def list_kb(
+        self,
+        scope: Scope,
+        *,
+        q: str | None,
+        category: str | None,
+        status: DocStatus | None,
+        limit: int,
+        offset: int,
+    ) -> KbListPage:
+        """The caller organization's KB documents, newest first, with the uploader's email.
+        Read-only. Only pending/processing/ready/failed rows are ever listed."""
+        self._require_scope(scope)
+        if status is not None and status not in LISTED_FOR_ADMIN:
+            raise ValueError("status is not listable")
+        conditions: list[ColumnElement[bool]] = [
+            self._group_range(scope, DocScope.KB),
+            Document.status.in_([status.value] if status else _values(LISTED_FOR_ADMIN)),
+        ]
+        if category is not None:
+            conditions.append(Document.category == category)
+        if q:
+            conditions.append(Document.filename.ilike(_like_pattern(q), escape="\\"))
+        page = (
+            select(Document, User.email)
+            .outerjoin(
+                User,
+                and_(
+                    User.id == Document.uploaded_by,
+                    User.organization_id == Document.organization_id,
+                ),
+            )
+            .where(*conditions)
+            .order_by(Document.created_at.desc(), Document.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        rows = [KbListRow(r[0], r[1]) for r in (await self._session.execute(page)).all()]
+        count = select(func.count()).select_from(Document).where(*conditions)
+        total = (await self._session.execute(count)).scalar_one()
+        return KbListPage(rows, total)
 
     # -- retry (spec 2.4.7) --------------------------------------------------------------------
     async def get_for_update(
