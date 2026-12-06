@@ -47,7 +47,7 @@ def _add_routes(app: FastAPI, seen: dict[str, Any]) -> None:
     async def mark_processed(ctx: JobContext, widget_id: uuid.UUID) -> None:
         seen["job_args"] = (widget_id,)
         async with ctx.session() as s:
-            seen["job_session"] = id(s)
+            seen["job_session"] = s
             w = await s.get(JobWidget, widget_id)
             assert w is not None
             w.note = "processed"
@@ -65,7 +65,7 @@ def _add_routes(app: FastAPI, seen: dict[str, Any]) -> None:
         w = JobWidget(name="w")
         session.add(w)
         await session.flush()
-        seen["request_session"] = id(session)
+        seen["request_session"] = session
         seen["widget_id"] = w.id
         jobs.enqueue(mark_processed, w.id)
         return {"id": str(w.id)}
@@ -96,7 +96,7 @@ async def test_FR_2_1_07_job_opens_own_session_and_sees_committed_request_write(
         r = await c.post("/api/v1/_t/jobs/widget")
     assert r.status_code == 202
     assert await _note(db_engine, seen["widget_id"]) == "processed"
-    assert seen["job_session"] != seen["request_session"]
+    assert seen["job_session"] is not seen["request_session"]
     assert seen["job_args"] == (seen["widget_id"],)
 
 

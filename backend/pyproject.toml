@@ -20,6 +20,7 @@ dependencies = [
   "filetype",
   "slowapi",
   "httpx",
+  "python-multipart>=0.0.34",
 ]
 
 [dependency-groups]
@@ -46,4 +47,5 @@ addopts = "-ra --strict-markers -m \"not live\""
 markers = [
   "integration: needs the Compose Postgres (docker compose up -d db)",
   "live: calls real Gemini or Pinecone; deselected by default, run with -m live",
+  "startup_recovery: runs the real startup recovery in the app lifespan (needs a test DB)",
 ]

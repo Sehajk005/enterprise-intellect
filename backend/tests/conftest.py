@@ -25,7 +25,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from app.core import config
+from app.core import config, recovery
 
 # Fake values for the required settings so the app can be imported (and CI can run) without a
 # real .env. setdefault: anything already in the environment wins. Never real keys.
@@ -103,6 +103,18 @@ def use_live_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     still build without any I/O."""
     monkeypatch.setenv("PROVIDERS", "live")
     config.get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_startup_recovery(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Lifespan-running tests use DATABASE_URL (the developer's `ei` DB by default); the real
+    recovery would rewrite its rows. Only tests marked ``startup_recovery`` run it."""
+    if request.node.get_closest_marker("startup_recovery") is None:
+
+        async def _skip(app: FastAPI) -> None:
+            return None
+
+        monkeypatch.setattr(recovery, "run_startup_recovery", _skip)
 
 
 @pytest.fixture(autouse=True)
