@@ -20,7 +20,11 @@ from typing import Protocol
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.config import Settings
 from app.core.logging import get_request_id, request_id_var
+from app.providers.embeddings import EmbeddingProvider
+from app.providers.storage import FileStorage
+from app.providers.vectors import VectorIndex
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +32,20 @@ JobFunc = Callable[..., Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)
+class JobResources:
+    """What a job needs besides its own DB session: built once per request by the composition root."""
+
+    settings: Settings
+    storage: FileStorage
+    vector_index: VectorIndex
+    embeddings: EmbeddingProvider
+
+
+@dataclass(frozen=True, slots=True)
 class JobContext:
     request_id: str
     sessionmaker: async_sessionmaker[AsyncSession]
+    resources: JobResources | None = None
 
     @asynccontextmanager
     async def session(self) -> AsyncIterator[AsyncSession]:
@@ -53,9 +68,12 @@ class BackgroundTasksJobRunner:
         self,
         background_tasks: BackgroundTasks,
         sessionmaker: async_sessionmaker[AsyncSession],
+        *,
+        resources: JobResources | None = None,
     ) -> None:
         self._background_tasks = background_tasks
         self._sessionmaker = sessionmaker
+        self._resources = resources
 
     def enqueue(self, job: JobFunc, *ids: uuid.UUID) -> None:
         for value in ids:
@@ -63,7 +81,7 @@ class BackgroundTasksJobRunner:
                 raise TypeError(f"jobs take IDs only (uuid.UUID), got {type(value).__name__}")
         rid = get_request_id() or uuid.uuid4().hex
         self._background_tasks.add_task(
-            _run_job, job, tuple(ids), JobContext(rid, self._sessionmaker)
+            _run_job, job, tuple(ids), JobContext(rid, self._sessionmaker, self._resources)
         )
 
 

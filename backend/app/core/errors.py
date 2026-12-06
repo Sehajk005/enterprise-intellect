@@ -113,6 +113,16 @@ class ConflictError(AppError):
     default_message = "This conflicts with an existing item."
 
 
+class DuplicateNameError(ConflictError):
+    default_code = "duplicate_name"
+    default_message = "A file with this name already exists."
+
+
+class DuplicateIdenticalError(ConflictError):
+    default_code = "duplicate_identical"
+    default_message = "This exact file is already uploaded."
+
+
 class EmailTakenError(ConflictError):
     default_code = "email_taken"
     default_message = "An account with this email already exists"

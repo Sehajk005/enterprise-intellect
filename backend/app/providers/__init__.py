@@ -12,7 +12,7 @@ from app.providers.fake_embeddings import FakeEmbeddingProvider
 from app.providers.fake_storage import TempDirFileStorage
 from app.providers.fake_vectors import InMemoryVectorIndex
 from app.providers.gemini_embeddings import GeminiEmbeddingProvider
-from app.providers.jobs import BackgroundTasksJobRunner, JobContext, JobRunner
+from app.providers.jobs import BackgroundTasksJobRunner, JobContext, JobResources, JobRunner
 from app.providers.pinecone_vectors import PineconeVectorIndex
 from app.providers.storage import FileStorage, LocalFileStorage
 from app.providers.vectors import VectorIndex
@@ -55,15 +55,17 @@ def get_job_runner(
     *,
     background_tasks: BackgroundTasks,
     sessionmaker: async_sessionmaker[AsyncSession],
+    resources: JobResources | None = None,
 ) -> JobRunner:
     """The configured JobRunner. Only place an implementation is chosen."""
-    return BackgroundTasksJobRunner(background_tasks, sessionmaker)
+    return BackgroundTasksJobRunner(background_tasks, sessionmaker, resources=resources)
 
 
 __all__ = [
     "EmbeddingProvider",
     "FileStorage",
     "JobContext",
+    "JobResources",
     "JobRunner",
     "VectorIndex",
     "get_embedding_provider",

@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: the foundation (API, database schema, configuration, seeding, authentication, admin sessions, web app shell, tooling) is in place and the document and chat features are being built on top of it.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell and admin document ingestion are in place, and retrieval and chat are being built on top of them.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -31,10 +31,16 @@ Available today:
 - React web app with sign-in, session restore through the refresh cookie, and route guards for signed-in and admin-only pages.
 - App shell with a sidebar, account menu, light/dark/system theme switch, and a mode switch between the knowledge and documents views.
 - Admin mode in the web app: a passkey dialog sets or unlocks an admin session, shows a session banner, and gives access to the admin console pages.
-- Sign-up and invite screens in the web app (the matching backend endpoints are still to come).
+- Sign-up and invite screens in the web app, backed by the invite and signup endpoints.
 - Embedding provider for Gemini (`gemini-embedding-2`) with batching, timeouts and retries, a Pinecone vector index with tenant namespaces, local file storage, and a background job runner, each behind an interface and selected by configuration.
 - Usage logging of embedding calls per organisation and user.
-- Document ingestion building blocks: upload validation that checks the real file type from magic bytes (PDF, DOCX, TXT) and a size limit, text parsers for each type with page numbers and heading detection, a clear rejection of scanned PDFs without a text layer, and storage of the extracted text. A structure-aware chunker splits extracted text along headings and paragraphs into token-sized, overlapping chunks that keep page and heading metadata. Upload endpoints are still to come.
+- Document ingestion building blocks: upload validation that checks the real file type from magic bytes (PDF, DOCX, TXT) and a size limit, text parsers for each type with page numbers and heading detection, a clear rejection of scanned PDFs without a text layer, and storage of the extracted text. A structure-aware chunker splits extracted text along headings and paragraphs into token-sized, overlapping chunks that keep page and heading metadata.
+- Knowledge-base document management for unlocked admins under `/api/v1/admin/documents`: upload (`POST`, accepted immediately and processed in the background), retry of a failed document (`POST /{id}/retry`) and delete (`DELETE /{id}`). Uploads are checked for type and size, rejected when identical to an existing document, and can replace an earlier version or be renamed when a name already exists.
+- Background ingestion: each uploaded document is parsed, chunked, embedded and written to the vector index, then marked ready. A failure removes any partial vectors and marks the document failed with a friendly message, so it can be retried.
+- Start-up recovery: documents left mid-processing by a restart are detected when the backend starts and marked failed so they can be retried.
+- Request bodies above the upload size limit are rejected early.
+- Deleting a document removes its vectors, stored files and database row, and can be repeated safely if a step fails part-way.
+- Audit log entries for document upload, replace, retry and delete.
 - A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
 
@@ -61,7 +67,7 @@ Available today:
 
 ## Architecture
 
-The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Pinecone (vectors) and Gemini (embeddings) sit behind provider interfaces chosen by configuration; answer generation is planned.
+The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Uploads return immediately and a background job parses, chunks and embeds each document into Pinecone. Pinecone (vectors) and Gemini (embeddings) sit behind provider interfaces chosen by configuration; answer generation is planned.
 
 ```mermaid
 flowchart LR
@@ -197,7 +203,7 @@ backend/
     models/        SQLAlchemy models
     repositories/  tenant-scoped data access
     services/      business logic
-    ingestion/     file validation, PDF/DOCX/TXT parsers, text store, chunker
+    ingestion/     file validation, PDF/DOCX/TXT parsers, text store, chunker, parsing entry point
     providers/     embeddings, vector index, file storage, job runner (live and fake)
     schemas/       Pydantic schemas
   alembic/         database migrations
@@ -233,10 +239,11 @@ docker-compose.yml local stack
 - [x] Invite creation and invite-based signup
 - [ ] Admin user management
 - [x] Document parsing (PDF, DOCX, text) and upload validation
-- [ ] Document upload endpoints
+- [x] Knowledge-base document upload, retry and delete (admin)
+- [ ] Personal document upload for members
 - [x] Embedding, vector index, storage and job-runner providers
 - [x] Structure-aware document chunking
-- [ ] Document ingestion into the vector index
+- [x] Document ingestion into the vector index
 - [ ] Vector search for retrieval
 - [ ] Grounded chat with citations and a fixed reply when nothing relevant is found
 - [ ] Document summaries
