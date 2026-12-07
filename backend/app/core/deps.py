@@ -1,22 +1,36 @@
 """Shared FastAPI dependencies: repositories, the auth service, and the current user."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, Final
 
-from fastapi import Depends
+from fastapi import BackgroundTasks, Depends, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.clock import Clock, utc_now
 from app.core.config import Settings, get_settings
 from app.core.db import DbSession
 from app.core.errors import ForbiddenError
+from app.core.jobs import ingest_document
 from app.models.enums import UserRole
+from app.providers import FileStorage, JobResources, JobRunner, get_job_runner
+from app.providers.vectors import VectorIndex
 from app.repositories.audit_log import AuditLogRepository
+from app.repositories.documents import DocumentRepository
 from app.repositories.invites import InviteRepository
 from app.repositories.refresh_tokens import RefreshTokenRepository
 from app.repositories.users import UserRepository
+from app.repositories.vectors import VectorRepository
 from app.services.admin import AdminService
+from app.services.admin_documents import AdminDocumentService
 from app.services.admin_session import AdminSessionService
 from app.services.auth import AuthService, CurrentUser, SignupService
+from app.services.document_delete import (
+    DeletionRepositories,
+    DeletionUnitOfWork,
+    DocumentDeletionService,
+)
+from app.services.ingestion import IngestionService
 
 # auto_error=False so a missing or non-Bearer header reaches us and gets our 401 shape.
 _bearer = HTTPBearer(auto_error=False)
@@ -124,3 +138,103 @@ async def require_admin_session(
 
 
 AdminSessionDep = Annotated[CurrentUser, Depends(require_admin_session)]
+
+
+def get_file_storage_dep(request: Request) -> FileStorage:
+    return request.app.state.file_storage  # type: ignore[no-any-return]
+
+
+def provide_job_runner(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[FileStorage, Depends(get_file_storage_dep)],
+) -> JobRunner:
+    # Storage comes through its dependency, so a test override reaches the job as well.
+    return get_job_runner(
+        settings,
+        background_tasks=background_tasks,
+        sessionmaker=request.app.state.db_sessionmaker,
+        resources=JobResources(
+            settings=settings,
+            storage=storage,
+            vector_index=request.app.state.vector_index,
+            embeddings=request.app.state.embedding_provider,
+        ),
+    )
+
+
+JobRunnerDep = Annotated[JobRunner, Depends(provide_job_runner)]
+
+
+def get_document_repository(session: DbSession) -> DocumentRepository:
+    return DocumentRepository(session)
+
+
+def get_admin_document_service(
+    documents: Annotated[DocumentRepository, Depends(get_document_repository)],
+) -> AdminDocumentService:
+    return AdminDocumentService(documents)
+
+
+AdminDocumentServiceDep = Annotated[AdminDocumentService, Depends(get_admin_document_service)]
+
+
+def get_ingestion_service(
+    documents: Annotated[DocumentRepository, Depends(get_document_repository)],
+    storage: Annotated[FileStorage, Depends(get_file_storage_dep)],
+    jobs: JobRunnerDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+    audit: Annotated[AuditLogRepository, Depends(get_audit_log_repository)],
+) -> IngestionService:
+    return IngestionService(
+        documents, storage, jobs, settings, ingest_job=ingest_document, audit=audit
+    )
+
+
+IngestionServiceDep = Annotated[IngestionService, Depends(get_ingestion_service)]
+
+
+def get_vector_index_dep(request: Request) -> VectorIndex:
+    return request.app.state.vector_index  # type: ignore[no-any-return]
+
+
+def provide_deletion_units(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    index: Annotated[VectorIndex, Depends(get_vector_index_dep)],
+) -> DeletionUnitOfWork:
+    """One short transaction per delete step, on sessions of its own (spec 2.4.6).
+
+    Not ``DbSession``: ``get_db`` rolls the whole request back on an error, which would undo the
+    committed ``deleting`` status that makes a failed delete resumable.
+    """
+    sessionmaker = request.app.state.db_sessionmaker
+
+    @asynccontextmanager
+    async def units() -> AsyncIterator[DeletionRepositories]:
+        async with sessionmaker() as session:
+            try:
+                yield DeletionRepositories(
+                    DocumentRepository(session),
+                    VectorRepository(session, index, dimension=settings.embedding_dim),
+                    AuditLogRepository(session),
+                )
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+
+    return units
+
+
+def get_document_deletion_service(
+    units: Annotated[DeletionUnitOfWork, Depends(provide_deletion_units)],
+    storage: Annotated[FileStorage, Depends(get_file_storage_dep)],
+) -> DocumentDeletionService:
+    return DocumentDeletionService(units, storage)
+
+
+DocumentDeletionServiceDep = Annotated[
+    DocumentDeletionService, Depends(get_document_deletion_service)
+]

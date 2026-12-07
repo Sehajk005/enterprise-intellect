@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: the foundation (API, database schema, configuration, seeding, authentication, admin sessions, web app shell, tooling) is in place and the document and chat features are being built on top of it.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell and admin document ingestion are in place, and retrieval and chat are being built on top of them.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -15,7 +15,7 @@ Organisations upload documents, members ask questions in chat, and answers come 
 
 Available today:
 
-- FastAPI backend with versioned routes under `/api/v1`, a liveness endpoint (`/api/v1/ping`) and a dependency health endpoint (`/api/v1/health`, returns 503 when Postgres is unreachable).
+- FastAPI backend with versioned routes under `/api/v1`, a liveness endpoint (`/api/v1/ping`) and a dependency health endpoint (`/api/v1/health`, reports Postgres and Pinecone status and returns 503 when either is unreachable).
 - Typed, validated configuration from environment variables, with clear start-up errors for missing or invalid values.
 - Structured logging with per-request IDs, and a uniform JSON error format.
 - Postgres schema for organisations, users, invites, refresh tokens, documents, chats, messages, usage and audit logs, managed with Alembic migrations that run automatically when the backend container starts.
@@ -27,11 +27,24 @@ Available today:
 - Invites: an unlocked admin creates a single-use invite code with a configurable expiry (`POST /api/v1/admin/invites`).
 - Invite-based signup (`POST /api/v1/auth/signup`): a new user joins the inviting organisation with an invite code, email and a confirmed password. The role and organisation always come from the invite, never from the request.
 - Server-side role resolution: the caller's role is read from the database on each request, never trusted from the token.
-- Seed script that creates an organisation and its first admin, with optional demo users across two organisations for isolation testing.
+- Seed script that creates an organisation and its first admin, ingests a set of sample company documents (including a policy that is replaced by a newer version and a scanned PDF that is rejected as expected), and can add demo users across two organisations for isolation testing. Re-running skips documents already in the knowledge base.
+- Seed reset that clears the seed organisations' vector namespaces and database rows.
+- A frozen evaluation question set (answerable and not-found questions over the sample documents) with a test that validates its schema and source citations.
 - React web app with sign-in, session restore through the refresh cookie, and route guards for signed-in and admin-only pages.
 - App shell with a sidebar, account menu, light/dark/system theme switch, and a mode switch between the knowledge and documents views.
 - Admin mode in the web app: a passkey dialog sets or unlocks an admin session, shows a session banner, and gives access to the admin console pages.
-- Sign-up and invite screens in the web app (the matching backend endpoints are still to come).
+- Sign-up and invite screens in the web app, backed by the invite and signup endpoints.
+- Embedding provider for Gemini (`gemini-embedding-2`) with batching, timeouts and retries, a Pinecone vector index with tenant namespaces, local file storage, and a background job runner, each behind an interface and selected by configuration.
+- Usage logging of embedding calls per organisation and user.
+- Document ingestion building blocks: upload validation that checks the real file type from magic bytes (PDF, DOCX, TXT) and a size limit, text parsers for each type with page numbers and heading detection, a clear rejection of scanned PDFs without a text layer, and storage of the extracted text. A structure-aware chunker splits extracted text along headings and paragraphs into token-sized, overlapping chunks that keep page and heading metadata.
+- Knowledge-base document management for unlocked admins under `/api/v1/admin/documents`: upload (`POST`, accepted immediately and processed in the background), retry of a failed document (`POST /{id}/retry`) and delete (`DELETE /{id}`). Uploads are checked for type and size, rejected when identical to an existing document, and can replace an earlier version or be renamed when a name already exists.
+- Admin documents page: a searchable, filterable (category and status), paginated table of knowledge-base documents (`GET /api/v1/admin/documents`) with status badges that refresh while documents are processing, an upload dialog with duplicate and rename handling, and per-row retry and delete with confirmation.
+- Background ingestion: each uploaded document is parsed, chunked, embedded and written to the vector index, then marked ready. A failure removes any partial vectors and marks the document failed with a friendly message, so it can be retried.
+- Start-up recovery: documents left mid-processing by a restart are detected when the backend starts and marked failed so they can be retried.
+- Request bodies above the upload size limit are rejected early.
+- Deleting a document removes its vectors, stored files and database row, and can be repeated safely if a step fails part-way.
+- Audit log entries for document upload, replace, retry and delete.
+- A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
 
 <!-- /auto:features -->
@@ -47,7 +60,9 @@ Available today:
 | Auth primitives | argon2-cffi, PyJWT                                                                         |
 | Frontend        | React 19, TypeScript (strict), Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui |
 | Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose               |
-| Planned         | Pinecone (vector search), Google Gemini (answers and embeddings)                           |
+| Vectors and AI  | Pinecone serverless (vector index), Google Gemini (embeddings via google-genai)            |
+| Parsing         | pypdf, python-docx                                                                         |
+| Planned         | Google Gemini answer generation                                                            |
 
 <!-- /auto:stack -->
 
@@ -55,14 +70,15 @@ Available today:
 
 ## Architecture
 
-The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Vector search and the language model are planned and will sit behind provider interfaces.
+The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Uploads return immediately and a background job parses, chunks and embeds each document into Pinecone. Pinecone (vectors) and Gemini (embeddings) sit behind provider interfaces chosen by configuration; answer generation is planned.
 
 ```mermaid
 flowchart LR
     Browser["React app (Vite)"] --> API["FastAPI /api/v1"]
     API --> PG[("PostgreSQL")]
-    API -.-> Pinecone[("Pinecone (planned)")]
-    API -.-> Gemini["Gemini (planned)"]
+    API --> Pinecone[("Pinecone")]
+    API --> Gemini["Gemini embeddings"]
+    API -.-> LLM["Gemini answers (planned)"]
 ```
 
 <!-- /auto:architecture -->
@@ -97,7 +113,7 @@ The backend applies database migrations on start. Then create the first organisa
 docker compose exec backend python scripts/seed.py
 ```
 
-Add `--demo-users` for extra demo accounts in two organisations, and `--reset` to delete the seed organisations' database rows first (refused when `APP_ENV=production`).
+The seed also creates the Pinecone index if it is missing and ingests the sample documents, so it needs valid `GEMINI_API_KEY` and `PINECONE_API_KEY` values. Add `--demo-users` for extra demo accounts in two organisations, and `--reset` to delete the seed organisations' vectors and database rows first (refused when `APP_ENV=production`).
 
 | Service      | URL                                 |
 | ------------ | ----------------------------------- |
@@ -114,23 +130,25 @@ Add `--demo-users` for extra demo accounts in two organisations, and `--reset` t
 
 Configuration comes from environment variables; copy `.env.example` to `.env`. Variables without a default are required.
 
-| Variable                                                                                   | Required | Description                                                                                           |
-| ------------------------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`                                                                           | yes      | Google AI Studio API key                                                                              |
-| `PINECONE_API_KEY`                                                                         | yes      | Pinecone API key                                                                                      |
-| `JWT_SECRET`                                                                               | yes      | Token signing secret, at least 32 characters                                                          |
-| `SEED_ADMIN_PASSWORD`                                                                      | yes      | Password for the seeded admin and demo users (at least 10 characters)                                 |
-| `DATABASE_URL`                                                                             | yes      | Async Postgres URL (`postgresql+asyncpg://...`); Compose overrides the host for the backend container |
-| `APP_ENV`, `LOG_LEVEL`                                                                     | no       | Environment (`development`, `test`, `production`) and log verbosity                                   |
-| `FRONTEND_ORIGIN`, `COOKIE_SECURE`                                                         | no       | Allowed frontend origin and secure-cookie flag                                                        |
-| `ACCESS_TOKEN_TTL_MIN`, `REFRESH_TOKEN_TTL_DAYS`, `ADMIN_TOKEN_TTL_MIN`, `INVITE_TTL_DAYS` | no       | Token and invite lifetimes                                                                            |
-| `PASSKEY_MAX_ATTEMPTS`, `PASSKEY_LOCK_MIN`                                                 | no       | Passkey attempt limit and lockout duration                                                            |
-| `SEED_ORG_NAME`, `SEED_ADMIN_EMAIL`                                                        | no       | Organisation name and admin email created by the seed script                                          |
-| `LLM_MODEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIM`, `LLM_TEMPERATURE`, `MAX_OUTPUT_TOKENS`    | no       | Gemini model settings                                                                                 |
-| `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION`                                      | no       | Pinecone index settings                                                                               |
-| `TOP_K`, `SIMILARITY_THRESHOLD`, `HISTORY_MESSAGES`                                        | no       | Retrieval and grounding settings                                                                      |
-| `CHUNKER`, `CHUNK_MIN_TOKENS`, `CHUNK_MAX_TOKENS`, `CHUNK_OVERLAP_TOKENS`                  | no       | Document chunking settings                                                                            |
-| `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                       | no       | File storage and size limits                                                                          |
+| Variable                                                                                                  | Required | Description                                                                                                |
+| --------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`                                                                                          | yes      | Google AI Studio API key                                                                                   |
+| `PINECONE_API_KEY`                                                                                        | yes      | Pinecone API key                                                                                           |
+| `JWT_SECRET`                                                                                              | yes      | Token signing secret, at least 32 characters                                                               |
+| `SEED_ADMIN_PASSWORD`                                                                                     | yes      | Password for the seeded admin and demo users (at least 10 characters)                                      |
+| `DATABASE_URL`                                                                                            | yes      | Async Postgres URL (`postgresql+asyncpg://...`); Compose overrides the host for the backend container      |
+| `APP_ENV`, `LOG_LEVEL`                                                                                    | no       | Environment (`development`, `test`, `production`) and log verbosity                                        |
+| `PROVIDERS`                                                                                               | no       | `live` (default) uses Gemini, Pinecone and local storage; `fake` uses in-process fakes (not in production) |
+| `FRONTEND_ORIGIN`, `COOKIE_SECURE`                                                                        | no       | Allowed frontend origin and secure-cookie flag                                                             |
+| `ACCESS_TOKEN_TTL_MIN`, `REFRESH_TOKEN_TTL_DAYS`, `ADMIN_TOKEN_TTL_MIN`, `INVITE_TTL_DAYS`                | no       | Token and invite lifetimes                                                                                 |
+| `PASSKEY_MAX_ATTEMPTS`, `PASSKEY_LOCK_MIN`                                                                | no       | Passkey attempt limit and lockout duration                                                                 |
+| `SEED_ORG_NAME`, `SEED_ADMIN_EMAIL`                                                                       | no       | Organisation name and admin email created by the seed script                                               |
+| `LLM_MODEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIM`, `LLM_TEMPERATURE`, `MAX_OUTPUT_TOKENS`                   | no       | Gemini model settings                                                                                      |
+| `EMBEDDING_DOC_INSTRUCTION`, `EMBEDDING_QUERY_INSTRUCTION`, `EMBEDDING_BATCH_SIZE`, `EMBEDDING_TIMEOUT_S` | no       | Embedding task instructions (must contain `{text}` once), batch size (max 100) and request timeout         |
+| `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION`                                                     | no       | Pinecone index settings                                                                                    |
+| `TOP_K`, `SIMILARITY_THRESHOLD`, `HISTORY_MESSAGES`                                                       | no       | Retrieval and grounding settings                                                                           |
+| `CHUNKER`, `CHUNK_MIN_TOKENS`, `CHUNK_MAX_TOKENS`, `CHUNK_OVERLAP_TOKENS`                                 | no       | Chunker version (`sa-1`, structure-aware) and chunk size and overlap in estimated tokens                   |
+| `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                                      | no       | File storage, upload size limit (default 10 MB) and summary size limit                                     |
 
 <!-- /auto:config -->
 
@@ -153,6 +171,8 @@ uv run ruff format --check .
 uv run mypy app tests
 uv run pytest
 ```
+
+Tests that call real Gemini or Pinecone are marked `live` and skipped by default; run them with `uv run pytest -m live`.
 
 Frontend, from `frontend/`:
 
@@ -186,17 +206,19 @@ backend/
     models/        SQLAlchemy models
     repositories/  tenant-scoped data access
     services/      business logic
+    ingestion/     file validation, PDF/DOCX/TXT parsers, text store, chunker, parsing entry point
+    providers/     embeddings, vector index, file storage, job runner (live and fake)
     schemas/       Pydantic schemas
   alembic/         database migrations
-  scripts/         operational scripts (seed)
-  seed_docs/       sample documents
-  eval/            evaluation fixtures
+  scripts/         operational scripts (seed, sample document ingestion)
+  seed_docs/       sample company documents
+  eval/            evaluation question sets
   tests/           unit and integration tests
 frontend/
   src/
     api/           typed API client and endpoint calls
     auth/          session, token refresh, route guards, admin mode
-    components/    layout, sidebar, auth forms, admin, UI primitives
+    components/    layout, sidebar, auth forms, admin, documents, UI primitives
     pages/         login, sign-up, knowledge, documents, admin pages
     lib/           theme and shared helpers
 .github/workflows/ CI
@@ -219,11 +241,18 @@ docker-compose.yml local stack
 - [x] Web app shell: sign-in, navigation, theme and admin mode
 - [x] Invite creation and invite-based signup
 - [ ] Admin user management
-- [ ] Document upload and parsing (PDF, DOCX, text)
-- [ ] Chunking, embeddings and vector search
+- [x] Document parsing (PDF, DOCX, text) and upload validation
+- [x] Knowledge-base document upload, retry and delete (admin)
+- [x] Admin document list with search, filters and live status
+- [ ] Personal document upload for members
+- [x] Embedding, vector index, storage and job-runner providers
+- [x] Structure-aware document chunking
+- [x] Document ingestion into the vector index
+- [ ] Vector search for retrieval
 - [ ] Grounded chat with citations and a fixed reply when nothing relevant is found
 - [ ] Document summaries
 - [ ] Admin tools and usage reporting
-- [ ] Evaluation suite for answer quality and tenant isolation
+- [x] Evaluation question set over the sample documents
+- [ ] Evaluation runner for answer quality and tenant isolation
 
 <!-- /auto:roadmap -->

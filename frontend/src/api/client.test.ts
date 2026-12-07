@@ -390,4 +390,63 @@ describe("api client", () => {
       { type: "admin_session_required", sentAdminToken: "ADM1" },
     ]);
   });
+
+  it("C1 FR-2.5-03 a formData body is sent as-is with no JSON Content-Type, plus Authorization and X-Admin-Token", async () => {
+    const s = setup(() => json(202, {}));
+    s.store.setAdminToken("T");
+    const fd = new FormData();
+    fd.append("category", "HR");
+    await s.client.request("/admin/documents", {
+      method: "POST",
+      formData: fd,
+    });
+    expect(s.calls[0].init.body).toBe(fd);
+    expect(s.calls[0].headers.get("Content-Type")).toBeNull();
+    expect(s.calls[0].headers.get("Authorization")).toBe("Bearer old");
+    expect(s.calls[0].headers.get("X-Admin-Token")).toBe("T");
+    expect(s.calls[0].init.method).toBe("POST");
+  });
+
+  it("C2 formData is re-sent unchanged on the single retry after a 401 refresh", async () => {
+    let n = 0;
+    const s = setup((url) => {
+      if (url === "/api/v1/auth/refresh") return refreshOk("new");
+      n += 1;
+      return n === 1 ? unauthorized() : json(200, {});
+    });
+    const fd = new FormData();
+    fd.append("category", "HR");
+    await s.client.request("/admin/documents", {
+      method: "POST",
+      formData: fd,
+    });
+    expect(s.refreshCalls()).toHaveLength(1);
+    const sent = s.calls.filter((c) => c.url === "/api/v1/admin/documents");
+    expect(sent).toHaveLength(2);
+    expect(sent[1].init.body).toBe(fd);
+    expect(sent[1].headers.get("Authorization")).toBe("Bearer new");
+    expect(sent[1].headers.get("Content-Type")).toBeNull();
+  });
+
+  it("C3 Edge AC: a 403 admin_session_required on a multipart admin POST signals the store and rejects", async () => {
+    const s = setup(() =>
+      json(
+        403,
+        errBody("admin_session_required", "Unlock Admin Mode to continue."),
+      ),
+    );
+    s.store.setAdminToken("ADM1");
+    const seen: unknown[] = [];
+    s.store.subscribe((ev) => seen.push(ev));
+    const fd = new FormData();
+    fd.append("category", "HR");
+    const err = await s.client
+      .request("/admin/documents", { method: "POST", formData: fd })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).code).toBe("admin_session_required");
+    expect(seen).toEqual([
+      { type: "admin_session_required", sentAdminToken: "ADM1" },
+    ]);
+  });
 });

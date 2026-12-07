@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     # str, not HttpUrl: HttpUrl appends a trailing "/" which breaks origin comparison.
     frontend_origin: str = "http://localhost:5173"
     cookie_secure: bool = False
+    # "live" = Gemini, Pinecone and STORAGE_DIR; "fake" = in-process fakes for tests/offline work.
+    # Refused in production by the provider factories (app/providers/__init__.py).
+    providers: Literal["live", "fake"] = "live"
 
     # --- Database ----------------------------------------------------------------------------
     database_url: SecretStr
@@ -73,11 +76,16 @@ class Settings(BaseSettings):
 
     # --- Gemini ------------------------------------------------------------------------------
     gemini_api_key: SecretStr
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     embedding_model: str = "gemini-embedding-2"
     embedding_dim: PositiveInt = 3072
     llm_temperature: float = Field(default=0.2, ge=0, le=2)
     max_output_tokens: PositiveInt = 1024
+    # Task instructions for gemini-embedding-2; "{text}" is replaced by the chunk or question.
+    embedding_doc_instruction: str = "title: none | text: {text}"
+    embedding_query_instruction: str = "task: search result | query: {text}"
+    embedding_batch_size: int = Field(default=100, ge=1, le=100)  # batchEmbedContents cap
+    embedding_timeout_s: float = Field(default=30.0, gt=0, le=300)
 
     # --- Pinecone ----------------------------------------------------------------------------
     pinecone_api_key: SecretStr
@@ -89,14 +97,14 @@ class Settings(BaseSettings):
     top_k: PositiveInt = 5
     similarity_threshold: float = Field(default=0.5, ge=0, le=1)
     history_messages: NonNegativeInt = 6
-    chunker: str = "v1"
-    chunk_min_tokens: PositiveInt = 200
-    chunk_max_tokens: PositiveInt = 500
-    chunk_overlap_tokens: NonNegativeInt = 50
+    chunker: Literal["sa-1"] = "sa-1"
+    chunk_min_tokens: PositiveInt = 500
+    chunk_max_tokens: PositiveInt = 800
+    chunk_overlap_tokens: NonNegativeInt = 100
 
     # --- Files -------------------------------------------------------------------------------
     storage_dir: Path = Path("./storage")
-    max_upload_mb: PositiveInt = 20
+    max_upload_mb: PositiveInt = 10
     summary_max_tokens: PositiveInt = 30000
 
     # --- Validation --------------------------------------------------------------------------
@@ -105,6 +113,13 @@ class Settings(BaseSettings):
     @classmethod
     def _upper_case_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
+
+    @field_validator("embedding_doc_instruction", "embedding_query_instruction")
+    @classmethod
+    def _require_text_placeholder(cls, value: str) -> str:
+        if value.count("{text}") != 1:
+            raise ValueError("must contain {text} exactly once")
+        return value
 
     @field_validator("database_url")
     @classmethod

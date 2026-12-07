@@ -14,6 +14,8 @@ import {
 export interface ApiRequestInit {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   json?: unknown;
+  /** Multipart body (uploads). Sent as-is; never combined with `json`. */
+  formData?: FormData;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   /** Default true. False for login and signup: no Authorization, no refresh on 401. */
@@ -46,11 +48,13 @@ export function createApiClient(deps: {
       headers["Authorization"] = `Bearer ${token}`;
     const admin = adminTokenFor(path);
     if (admin) headers["X-Admin-Token"] = admin;
-    if (init.json !== undefined) headers["Content-Type"] = "application/json";
+    const useJson = init.formData === undefined && init.json !== undefined;
+    // With formData no Content-Type is set: fetch adds the multipart boundary itself.
+    if (useJson) headers["Content-Type"] = "application/json";
     return fetchOrNetworkError(deps.fetchImpl, `${API_BASE}${path}`, {
       method: init.method ?? "GET",
       headers,
-      body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
+      body: init.formData ?? (useJson ? JSON.stringify(init.json) : undefined),
       signal: init.signal,
       credentials: "same-origin",
     });

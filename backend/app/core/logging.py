@@ -90,3 +90,8 @@ def configure_logging(level: str, stream: TextIO | None = None) -> None:
     access = logging.getLogger("uvicorn.access")
     access.handlers.clear()
     access.disabled = True
+
+    # pypdf quotes raw content-stream bytes (document text) in its warnings; never log them.
+    pypdf_logger = logging.getLogger("pypdf")
+    pypdf_logger.setLevel(logging.CRITICAL)
+    pypdf_logger.propagate = False

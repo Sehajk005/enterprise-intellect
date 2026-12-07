@@ -192,7 +192,9 @@ describe("Admin Mode flows", () => {
     await s.user.type(screen.getByLabelText("Confirm passkey"), "pk-12345");
     await s.user.click(screen.getByRole("button", { name: "Set passkey" }));
     await screen.findByRole("heading", { name: "Company documents" });
-    const admin = s.calls.filter((c) => c.url.startsWith("/api/v1/admin/"));
+    const admin = s.calls.filter(
+      (c) => c.url.startsWith("/api/v1/admin/") && c.init.method === "POST",
+    );
     expect(admin.map((c) => c.url)).toEqual([
       "/api/v1/admin/passkey",
       "/api/v1/admin/unlock",

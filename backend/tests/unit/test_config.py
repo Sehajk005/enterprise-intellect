@@ -86,6 +86,12 @@ def test_embedding_dim_defaults_to_3072(monkeypatch: pytest.MonkeyPatch) -> None
     assert get_settings().embedding_dim == 3072
 
 
+def test_llm_model_defaults_to_gemini_3_5_flash_lite(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    assert get_settings().llm_model == "gemini-3.5-flash-lite"
+
+
 def test_env_overrides_are_applied(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TOP_K", "9")
     monkeypatch.setenv("SIMILARITY_THRESHOLD", "0.7")
@@ -175,8 +181,8 @@ def test_invalid_value_is_rejected_naming_the_variable(
 @pytest.mark.parametrize(
     ("overrides", "named"),
     [
-        ({"CHUNK_MIN_TOKENS": "600"}, "CHUNK_MIN_TOKENS"),
-        ({"CHUNK_OVERLAP_TOKENS": "200"}, "CHUNK_OVERLAP_TOKENS"),
+        ({"CHUNK_MIN_TOKENS": "900"}, "CHUNK_MIN_TOKENS"),
+        ({"CHUNK_OVERLAP_TOKENS": "500"}, "CHUNK_OVERLAP_TOKENS"),
     ],
 )
 def test_chunk_size_relationships_are_enforced(
@@ -187,6 +193,31 @@ def test_chunk_size_relationships_are_enforced(
 
     with pytest.raises(ConfigError, match=named):
         load_settings()
+
+
+@pytest.mark.parametrize("value", ["v1", "SA-1", "fixed"])
+def test_unknown_CHUNKER_fails_startup_with_config_error(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("CHUNKER", value)
+
+    with pytest.raises(ConfigError, match="CHUNKER"):
+        load_settings()
+    if value == "v1":
+        with pytest.raises(ConfigError, match="CHUNKER"):
+            create_app()
+
+
+def test_chunker_defaults_match_FS_2_3(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("CHUNKER", "CHUNK_MIN_TOKENS", "CHUNK_MAX_TOKENS", "CHUNK_OVERLAP_TOKENS"):
+        monkeypatch.delenv(key, raising=False)
+
+    settings = load_settings()
+
+    assert settings.chunker == "sa-1"
+    assert settings.chunk_min_tokens == 500
+    assert settings.chunk_max_tokens == 800
+    assert settings.chunk_overlap_tokens == 100
 
 
 # --- production guards ----------------------------------------------------------------------
@@ -269,3 +300,59 @@ def test_invite_ttl_days_bounded_1_to_30(monkeypatch: pytest.MonkeyPatch) -> Non
         assert load_settings().invite_ttl_days == int(good)
     monkeypatch.delenv("INVITE_TTL_DAYS")
     assert load_settings().invite_ttl_days == 7
+
+
+# --- embedding instructions and limits (spec 2.1.2, test 28) --------------------------------
+
+
+def test_embedding_instruction_and_limits_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "EMBEDDING_DOC_INSTRUCTION",
+        "EMBEDDING_QUERY_INSTRUCTION",
+        "EMBEDDING_BATCH_SIZE",
+        "EMBEDDING_TIMEOUT_S",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = load_settings()
+
+    assert settings.embedding_doc_instruction == "title: none | text: {text}"
+    assert settings.embedding_query_instruction == "task: search result | query: {text}"
+    assert settings.embedding_batch_size == 100
+    assert settings.embedding_timeout_s == 30.0
+
+
+@pytest.mark.parametrize("name", ["EMBEDDING_DOC_INSTRUCTION", "EMBEDDING_QUERY_INSTRUCTION"])
+@pytest.mark.parametrize("value", ["no placeholder here", "{text} and {text}"])
+def test_embedding_instruction_needs_text_placeholder_exactly_once(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigError, match=name):
+        load_settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("EMBEDDING_BATCH_SIZE", "0"),
+        ("EMBEDDING_BATCH_SIZE", "101"),
+        ("EMBEDDING_TIMEOUT_S", "0"),
+    ],
+)
+def test_embedding_limits_are_bounded(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(ConfigError, match=name):
+        load_settings()
+
+
+def test_max_upload_mb_defaults_to_10_D12(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MAX_UPLOAD_MB", raising=False)
+    s = load_settings()
+
+    assert s.max_upload_mb == 10
+    assert s.max_upload_bytes == 10_485_760

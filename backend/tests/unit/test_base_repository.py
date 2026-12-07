@@ -105,6 +105,11 @@ _UNSCOPED_ALLOWLIST: Final[frozenset[str]] = frozenset(
         "app.repositories.refresh_tokens.RefreshTokenRepository.get_by_hash_with_user",
         # Plan 1.6.2 Q3: pre-authentication signup lookup: the invite code is the credential, no Scope yet.
         "app.repositories.invites.InviteRepository.get_by_hash_for_update",
+        # Plan 2.4.2 Q1: background-job bootstrap: the job gets only a doc id, no token, so no Scope.
+        "app.repositories.documents.DocumentRepository.get_job_owner",
+        # Plan 2.4.9 Q1: startup recovery bootstrap: no token at startup, each row's Scope is
+        # rebuilt from the row. Only services/startup_recovery.py may call it (test L2).
+        "app.repositories.documents.DocumentRepository.list_interrupted",
     }
 )
 

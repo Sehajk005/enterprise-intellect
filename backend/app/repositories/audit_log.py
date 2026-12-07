@@ -1,5 +1,6 @@
 """Audit log writes (Backend Schema section 3). Append-only; entries are stamped from the Scope."""
 
+import uuid
 from typing import Any, Final
 
 from app.core.scope import Scope
@@ -20,6 +21,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
         *,
         detail: dict[str, Any] | None = None,
         request_id: str | None = None,
+        target_document_id: uuid.UUID | None = None,
     ) -> AuditLog:
         """Append one entry for the caller. Actor and organization come from ``scope`` only."""
         self._require_scope(scope)
@@ -27,6 +29,7 @@ class AuditLogRepository(BaseRepository[AuditLog]):
             organization_id=scope.organization_id,
             actor_user_id=scope.user_id,
             action=AuditAction(action).value,
+            target_document_id=target_document_id,
             detail=dict(detail or {}),
             request_id=request_id[:_REQUEST_ID_MAX] if request_id else None,
         )
