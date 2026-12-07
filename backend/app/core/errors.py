@@ -107,6 +107,15 @@ class NotFoundError(AppError):
     default_message = _NOT_FOUND_MESSAGE
 
 
+CHAT_NOT_FOUND_MESSAGE = "This chat doesn't exist or you don't have access."
+
+
+class ChatNotFoundError(NotFoundError):
+    """Missing and not-yours look identical (ISO-03)."""
+
+    default_message = CHAT_NOT_FOUND_MESSAGE
+
+
 class ConflictError(AppError):
     status_code = 409
     default_code = "conflict"
