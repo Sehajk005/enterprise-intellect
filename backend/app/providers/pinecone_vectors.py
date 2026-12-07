@@ -17,18 +17,21 @@ from functools import partial
 from typing import Any, Final, Self
 
 import httpx
-from pinecone import ApiError, AsyncPinecone, NotFoundError, RetryConfig
+from pinecone import ApiError, AsyncPinecone, NotFoundError, RetryConfig, ServerlessSpec
 from pinecone.async_client.async_index import AsyncIndex
 
 from app.core.config import Settings
 from app.providers.retry import with_retries
-from app.providers.vectors import IndexMatch, IndexRecord, IndexStats
+from app.providers.vectors import IndexMatch, IndexRecord, IndexStats, VectorIndexSetupError
 
 logger = logging.getLogger("app.providers.vectors")
 
 PINECONE_TIMEOUT_S: Final = 10.0
 UPSERT_BATCH_SIZE: Final = 20  # 3,072 floats as JSON are ~60-70 KB per record; stays under 2 MB
 DELETE_BATCH_SIZE: Final = 1000  # Pinecone's per-request delete cap
+
+INDEX_POLL_S: Final = 2.0
+INDEX_READY_TIMEOUT_S: Final = 180
 
 _RETRYABLE_STATUS: Final = frozenset({408, 429})
 
@@ -49,6 +52,14 @@ def _disable_sdk_retries(idx: AsyncIndex) -> None:
     """
     http: Any = idx._http
     http._config = dataclasses.replace(http._config, retry_config=RetryConfig(max_retries=0))
+
+
+def _read_attr(model: Any, name: str) -> Any:
+    """``IndexModel.dimension`` / ``.metric`` raise when the index has no single dense field."""
+    try:
+        return getattr(model, name)
+    except AttributeError:
+        return None
 
 
 class PineconeVectorIndex:
@@ -210,6 +221,88 @@ class PineconeVectorIndex:
         stats = await idx.describe_index_stats()
         self._log("describe_index_stats", None, stats.total_vector_count, started)
         return IndexStats(dimension=stats.dimension, total_vector_count=stats.total_vector_count)
+
+    async def _admin[T](self, operation: str, call: Callable[[], Awaitable[T]]) -> T:
+        """A control-plane call with the shared retry policy. A non-retryable API error becomes
+        ``VectorIndexSetupError`` with the status code only (the API text can echo the request)."""
+        try:
+            return await self._call(operation, call)
+        except NotFoundError:
+            raise
+        except ApiError as exc:
+            raise VectorIndexSetupError(
+                f"Pinecone {operation} failed with status {exc.status_code}"
+            ) from None
+
+    async def ensure_index(self, *, dimension: int, metric: str, cloud: str, region: str) -> bool:
+        """Create the serverless index if it is missing, wait until it is ready, then check that
+        its dimension and metric match. True only when this call created it."""
+        started = time.monotonic()
+        name = self._index_name
+        indexes = self._client.indexes
+        created = False
+        try:
+            model = await self._admin("describe_index", partial(indexes.describe, name))
+        except NotFoundError:
+            model = None
+        if model is None:
+            # The legacy dimension/metric/spec form: a schema= index is a document index and
+            # would not accept the plain vector upserts this app makes.
+            try:
+                await self._admin(
+                    "create_index",
+                    partial(
+                        indexes.create,
+                        name=name,
+                        dimension=dimension,
+                        metric=metric,
+                        spec=ServerlessSpec(cloud=cloud, region=region),
+                        timeout=-1,
+                    ),
+                )
+                created = True
+            except VectorIndexSetupError as exc:
+                if "status 409" not in str(exc):
+                    raise
+                # someone else created it first
+        polls = int(INDEX_READY_TIMEOUT_S / INDEX_POLL_S)
+        for attempt in range(polls + 1):
+            model = await self._admin("describe_index", partial(indexes.describe, name))
+            if model.status.ready:
+                break
+            if attempt < polls:
+                await self._sleep(INDEX_POLL_S)
+        else:
+            raise VectorIndexSetupError(
+                f"Pinecone index '{name}' was not ready after {INDEX_READY_TIMEOUT_S}s"
+            )
+        actual_dimension = _read_attr(model, "dimension")
+        actual_metric = _read_attr(model, "metric")
+        if actual_dimension != dimension or str(actual_metric).lower() != metric.lower():
+            raise VectorIndexSetupError(
+                f"Pinecone index '{name}' has dimension {actual_dimension} and metric "
+                f"{actual_metric}; expected {dimension} and {metric}"
+            )
+        self._log("ensure_index", None, int(created), started)
+        return created
+
+    async def delete_namespace(self, namespace: str) -> bool:
+        if not namespace:
+            raise ValueError("a namespace name is required")
+        started = time.monotonic()
+        try:
+            idx = await self._resolve_admin()
+            await self._admin("delete_namespace", partial(idx.delete_namespace, name=namespace))
+        except NotFoundError:
+            return False  # the index or the namespace does not exist: nothing to delete
+        self._log("delete_namespace", namespace, 1, started)
+        return True
+
+    async def _resolve_admin(self) -> AsyncIndex:
+        """Like ``_data_index`` but a non-retryable API error becomes ``VectorIndexSetupError``."""
+        if self._index is not None:
+            return self._index
+        return await self._admin("describe_index", self._resolve)
 
     async def aclose(self) -> None:
         index, self._index = self._index, None
