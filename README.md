@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell and admin document ingestion are in place, and retrieval and chat are being built on top of them.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell and admin document ingestion are in place, and chat history management is available, with retrieval and answer generation being built on top.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -44,6 +44,7 @@ Available today:
 - Request bodies above the upload size limit are rejected early.
 - Deleting a document removes its vectors, stored files and database row, and can be repeated safely if a step fails part-way.
 - Audit log entries for document upload, replace, retry and delete.
+- Chat history API under `/api/v1/chats` for signed-in users: list chats by mode (`GET /chats?mode=`), create a knowledge-base chat (`POST`), open a chat with its messages (`GET /{id}`), rename (`PATCH /{id}`) and delete (`DELETE /{id}`). Chats and messages are tenant-scoped, so users only ever see their own.
 - A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
 
@@ -248,6 +249,7 @@ docker-compose.yml local stack
 - [x] Embedding, vector index, storage and job-runner providers
 - [x] Structure-aware document chunking
 - [x] Document ingestion into the vector index
+- [x] Chat history: create, list, open, rename and delete chats
 - [ ] Vector search for retrieval
 - [ ] Grounded chat with citations and a fixed reply when nothing relevant is found
 - [ ] Document summaries

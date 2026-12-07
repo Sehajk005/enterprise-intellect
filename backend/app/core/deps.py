@@ -16,8 +16,10 @@ from app.models.enums import UserRole
 from app.providers import FileStorage, JobResources, JobRunner, get_job_runner
 from app.providers.vectors import VectorIndex
 from app.repositories.audit_log import AuditLogRepository
+from app.repositories.chats import ChatRepository
 from app.repositories.documents import DocumentRepository
 from app.repositories.invites import InviteRepository
+from app.repositories.messages import MessageRepository
 from app.repositories.refresh_tokens import RefreshTokenRepository
 from app.repositories.users import UserRepository
 from app.repositories.vectors import VectorRepository
@@ -25,6 +27,7 @@ from app.services.admin import AdminService
 from app.services.admin_documents import AdminDocumentService
 from app.services.admin_session import AdminSessionService
 from app.services.auth import AuthService, CurrentUser, SignupService
+from app.services.chats import ChatService
 from app.services.document_delete import (
     DeletionRepositories,
     DeletionUnitOfWork,
@@ -238,3 +241,21 @@ def get_document_deletion_service(
 DocumentDeletionServiceDep = Annotated[
     DocumentDeletionService, Depends(get_document_deletion_service)
 ]
+
+
+def get_chat_repository(session: DbSession) -> ChatRepository:
+    return ChatRepository(session)
+
+
+def get_message_repository(session: DbSession) -> MessageRepository:
+    return MessageRepository(session)
+
+
+def get_chat_service(
+    chats: Annotated[ChatRepository, Depends(get_chat_repository)],
+    messages: Annotated[MessageRepository, Depends(get_message_repository)],
+) -> ChatService:
+    return ChatService(chats, messages)
+
+
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
