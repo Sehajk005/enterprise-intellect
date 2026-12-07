@@ -24,6 +24,7 @@ from scripts.seed import (
     check_seed_options,
     normalize_seed_input,
 )
+from scripts.seed_documents import DocumentsResult
 
 PW = "a-long-enough-password"  # pragma: allowlist secret
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "seed.py"
@@ -62,6 +63,13 @@ def _patch_run(monkeypatch: pytest.MonkeyPatch, result: SeedResult) -> list[dict
         return result
 
     monkeypatch.setattr(seed, "run", fake)
+
+    async def fake_documents(settings: Settings, accounts: SeedResult) -> DocumentsResult:
+        return DocumentsResult(index_created=False, rows=())
+
+    # main also runs the documents step (spec 2.6.1); these tests are about the accounts step
+    monkeypatch.setattr(seed, "run_documents", fake_documents)
+    monkeypatch.setattr(seed, "report_documents", lambda settings, docs: 0)
     return calls
 
 

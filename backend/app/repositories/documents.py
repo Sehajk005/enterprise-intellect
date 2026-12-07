@@ -188,6 +188,23 @@ class DocumentRepository(BaseRepository[Document]):
             Document.status.in_(_values(ACTIVE_FOR_DUPLICATES)),
         )
 
+    async def find_kb_by_content_hash(self, scope: Scope, content_hash: str) -> Document | None:
+        """The newest knowledge-base row of the caller's organization with this content hash, in
+        any status except ``deleting`` (superseded and failed rows count, unlike ``_dup_range``).
+        Used by the seed script to recognise a file it already ingested. Never commits."""
+        self._require_scope(scope)
+        statement = (
+            select(Document)
+            .where(
+                self._group_range(scope, DocScope.KB),
+                Document.content_hash == content_hash,
+                Document.status != DocStatus.DELETING.value,
+            )
+            .order_by(Document.version.desc(), Document.created_at.desc(), Document.id.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def version_group_state(
         self, scope: Scope, *, doc_scope: DocScope, version_group_id: uuid.UUID
     ) -> VersionGroupState:

@@ -1,0 +1,4 @@
+# Holdout set, Evaluation Protocol section 7 step 6: 6 new questions (3 answerable, 3 unanswerable)
+# written after the first tuning run (FS-3.5) and run once (5.2.2). Do not run before then.
+# Same item format as questions.yaml.
+[]

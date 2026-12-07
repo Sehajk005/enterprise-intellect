@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Self
 
 from app.core.config import Settings
-from app.providers.vectors import IndexMatch, IndexRecord, IndexStats
+from app.providers.vectors import IndexMatch, IndexRecord, IndexStats, VectorIndexSetupError
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +38,7 @@ class InMemoryVectorIndex:
         self.calls: list[Call] = []
         self.fail_with: BaseException | None = None
         self.closed = 0
+        self.index_exists = False
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -123,6 +124,25 @@ class InMemoryVectorIndex:
         self._maybe_fail()
         total = sum(len(records) for records in self.namespaces.values())
         return IndexStats(dimension=self.dimension, total_vector_count=total)
+
+    async def ensure_index(self, *, dimension: int, metric: str, cloud: str, region: str) -> bool:
+        self.calls.append(Call("ensure_index", None))
+        self._maybe_fail()
+        if dimension != self.dimension or metric != "cosine":
+            raise VectorIndexSetupError(
+                f"fake index has dimension {self.dimension} and metric cosine; "
+                f"expected {dimension} and {metric}"
+            )
+        created = not self.index_exists
+        self.index_exists = True
+        return created
+
+    async def delete_namespace(self, namespace: str) -> bool:
+        self.calls.append(Call("delete_namespace", namespace))
+        self._maybe_fail()
+        if not namespace:
+            raise ValueError("a namespace name is required")
+        return self.namespaces.pop(namespace, None) is not None
 
     async def aclose(self) -> None:
         self.closed += 1

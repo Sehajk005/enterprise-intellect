@@ -1,11 +1,17 @@
-"""Seed the first organization and its admin (Backend Schema section 8, steps 1, 2 and 5).
+"""Seed the first organization and its admin, then ingest the company documents (Backend Schema
+section 8, steps 1 to 5).
 
-Safe to re-run: existing rows are never changed. Run from ``backend/`` or ``/app``:
-``python scripts/seed.py``. Reads SEED_ORG_NAME, SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD.
+Safe to re-run: existing rows are never changed and a known document is never uploaded again.
+Run from ``backend/`` or ``/app``: ``python scripts/seed.py``. Reads SEED_ORG_NAME,
+SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD. After the accounts it creates the Pinecone index if it
+is missing and ingests every file in ``seed_docs/`` through the ingestion service (see
+``seed_documents.py``); Scanned_Notice.pdf is expected to fail. Exit code 1 names any other
+file that failed.
 
 ``--demo-users`` adds user A and user B to the seed organization and a second organization
 ("Globex Corp") with user C; all demo users use SEED_ADMIN_PASSWORD. ``--reset`` first deletes
-every database row of the seed organization and the demo organization (not vectors or files).
+the Pinecone namespaces of the seed organization and the demo organization, then every database
+row of both (not the stored files).
 """
 
 import argparse
@@ -28,6 +34,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import ConfigError, Settings, load_settings
 from app.core.db import build_engine, build_sessionmaker
+from app.core.errors import AppError
+from app.core.logging import configure_logging
+from app.core.scope import Scope
 from app.core.security import hash_password
 from app.models import (
     AuditLog,
@@ -41,6 +50,11 @@ from app.models import (
     User,
 )
 from app.models.enums import UserRole
+from app.providers import get_vector_index
+from app.providers.vectors import VectorIndex, VectorIndexSetupError
+from app.repositories.vectors import VectorRepository
+from scripts.seed_documents import DocumentsResult, format_table, run_documents
+from scripts.seed_errors import SeedError
 
 MIN_PASSWORD_LENGTH = 10
 _SEED_LOCK_KEY = 0x45495345  # constant bigint key for the seed's advisory lock
@@ -80,10 +94,6 @@ RESET_DELETE_ORDER = (
 )
 
 
-class SeedError(Exception):
-    """Bad seed input; the message names the variable, never the value of a secret."""
-
-
 @dataclass(frozen=True, slots=True)
 class SeedInput:
     org_name: str
@@ -118,6 +128,7 @@ class SeedResult:
     admin_role: UserRole
     reset: ResetResult | None = None
     demo_users: tuple[DemoUserResult, ...] = ()
+    reset_namespaces: tuple[str, ...] = ()
 
 
 def normalize_seed_input(org_name: str, admin_email: str, admin_password: str) -> SeedInput:
@@ -194,6 +205,40 @@ async def reset_seeded_orgs(session: AsyncSession, org_names: Sequence[str]) -> 
     return ResetResult(organizations_deleted=orgs_deleted, users_deleted=users_deleted)
 
 
+async def delete_seeded_namespaces(
+    session: AsyncSession, org_names: Sequence[str], index: VectorIndex, *, dimension: int
+) -> tuple[str, ...]:
+    """Delete the Pinecone namespaces of the organizations named in ``org_names`` (all duplicates).
+
+    Runs before any row delete, inside the reset transaction. The ``Scope`` is rebuilt from the
+    organization's earliest user, as startup recovery does (there is no token); an organization
+    without users cannot own vectors, so it is skipped. An exception propagates, the transaction
+    rolls back and every row stays, so a re-run of ``--reset`` resumes.
+    """
+    await _take_seed_lock(session)
+    orgs = list(
+        await session.scalars(
+            select(Organization)
+            .where(Organization.name.in_(org_names))
+            .order_by(Organization.created_at, Organization.id)
+        )
+    )
+    deleted: list[str] = []
+    repo = VectorRepository(session, index, dimension=dimension)
+    for org in orgs:
+        user = await session.scalar(
+            select(User)
+            .where(User.organization_id == org.id)
+            .order_by(User.created_at, User.id)
+            .limit(1)
+        )
+        if user is None:
+            continue
+        scope = Scope(org.id, user.id, UserRole(user.role))
+        deleted.extend(await repo.delete_organization_namespaces(scope))
+    return tuple(deleted)
+
+
 async def seed_demo_users(
     session: AsyncSession, data: SeedInput, primary_org_id: uuid.UUID
 ) -> tuple[DemoUserResult, ...]:
@@ -263,7 +308,13 @@ async def seed_accounts(session: AsyncSession, data: SeedInput) -> SeedResult:
     )
 
 
-async def run(settings: Settings, *, reset: bool = False, demo_users: bool = False) -> SeedResult:
+async def run(
+    settings: Settings,
+    *,
+    reset: bool = False,
+    demo_users: bool = False,
+    vector_index: VectorIndex | None = None,
+) -> SeedResult:
     data = normalize_seed_input(
         settings.seed_org_name,
         settings.seed_admin_email,
@@ -272,20 +323,59 @@ async def run(settings: Settings, *, reset: bool = False, demo_users: bool = Fal
     check_seed_options(
         data, reset=reset, demo_users=demo_users, is_production=settings.is_production
     )
+    index = vector_index
+    own_index = reset and index is None
+    if own_index:
+        index = get_vector_index(settings)
     engine = build_engine(settings)
     sessionmaker = build_sessionmaker(engine)
+    namespaces_deleted = False
     try:
-        async with sessionmaker() as session, session.begin():
-            reset_result = (
-                await reset_seeded_orgs(session, [data.org_name, DEMO_ORG_NAME]) if reset else None
-            )
-            accounts = await seed_accounts(session, data)
-            demo = (
-                await seed_demo_users(session, data, accounts.organization_id) if demo_users else ()
-            )
-            return dataclasses.replace(accounts, reset=reset_result, demo_users=demo)
+        try:
+            async with sessionmaker() as session, session.begin():
+                names = [data.org_name, DEMO_ORG_NAME]
+                namespaces: tuple[str, ...] = ()
+                reset_result = None
+                if reset:
+                    assert index is not None
+                    namespaces = await delete_seeded_namespaces(
+                        session, names, index, dimension=settings.embedding_dim
+                    )
+                    namespaces_deleted = True
+                    reset_result = await reset_seeded_orgs(session, names)
+                accounts = await seed_accounts(session, data)
+                demo = (
+                    await seed_demo_users(session, data, accounts.organization_id)
+                    if demo_users
+                    else ()
+                )
+                return dataclasses.replace(
+                    accounts, reset=reset_result, demo_users=demo, reset_namespaces=namespaces
+                )
+        except (SQLAlchemyError, OSError) as exc:
+            if namespaces_deleted:
+                # The database rolled back (rows say ready) but the vectors are gone for good.
+                raise SeedError(
+                    "vector namespaces were already deleted but the database reset failed; "
+                    "re-run with --reset"
+                ) from exc
+            raise
     finally:
         await engine.dispose()
+        if own_index and index is not None:
+            await index.aclose()
+
+
+def report_documents(settings: Settings, docs: DocumentsResult) -> int:
+    """Print the index line, the table and one stderr line per failed file. Returns the exit code."""
+    state = "created" if docs.index_created else "already exists"
+    print(f'pinecone index "{settings.pinecone_index}" {state}')
+    print("documents:")
+    print(format_table(docs))
+    for row in docs.rows:
+        if row.outcome == "failed":
+            print(f"seed: {row.file} failed: {row.note}", file=sys.stderr)
+    return 1 if docs.failed_files else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -311,10 +401,22 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 1
 
+    configure_logging(settings.log_level, stream=sys.stderr)
     try:
-        result = asyncio.run(run(settings, reset=args.reset, demo_users=args.demo_users))
+        return _main(settings, args)
     except SeedError as exc:
         print(f"seed: {exc}", file=sys.stderr)
+        return 1
+    except VectorIndexSetupError as exc:
+        hint = "; some vector namespaces may already be deleted, re-run with --reset"
+        print(f"seed: {exc}{hint if args.reset else ''}", file=sys.stderr)
+        return 1
+    except AppError as exc:
+        print(
+            f"seed: vector store or embedding service unavailable ({exc.code}); "
+            f"re-run{' with --reset' if args.reset else ''} to resume",
+            file=sys.stderr,
+        )
         return 1
     except (SQLAlchemyError, OSError) as exc:
         print(
@@ -324,11 +426,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+
+def _main(settings: Settings, args: argparse.Namespace) -> int:
+    result = asyncio.run(run(settings, reset=args.reset, demo_users=args.demo_users))
+
     if result.reset is not None:
         print(
             f"reset: removed {result.reset.organizations_deleted} organization(s) "
             f"and {result.reset.users_deleted} user(s)"
         )
+        print(f"reset: deleted {len(result.reset_namespaces)} vector namespace(s)")
     org_state = "created" if result.organization_created else "already exists"
     print(f'organization "{settings.seed_org_name.strip()}" {org_state} ({result.organization_id})')
     print(f"admin {result.admin_email} {'created' if result.admin_created else 'already exists'}")
@@ -349,7 +456,8 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    return 0
+    docs = asyncio.run(run_documents(settings, result))
+    return report_documents(settings, docs)
 
 
 if __name__ == "__main__":

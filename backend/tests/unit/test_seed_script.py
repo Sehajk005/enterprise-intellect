@@ -12,6 +12,7 @@ from app.core.config import ConfigError, Settings
 from app.models.enums import UserRole
 from scripts import seed
 from scripts.seed import SeedError, SeedResult, normalize_seed_input
+from scripts.seed_documents import DocumentsResult
 
 PW = "a-long-enough-password"  # pragma: allowlist secret
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "seed.py"
@@ -42,7 +43,18 @@ def _fake_run(monkeypatch: pytest.MonkeyPatch, result: SeedResult | Exception) -
         return result
 
     monkeypatch.setattr(seed, "run", fake)
+    _skip_documents_step(monkeypatch)
     return calls
+
+
+def _skip_documents_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``main`` also runs the documents step (spec 2.6.1); these tests are about the accounts."""
+
+    async def fake_documents(settings: Settings, accounts: SeedResult) -> DocumentsResult:
+        return DocumentsResult(index_created=False, rows=())
+
+    monkeypatch.setattr(seed, "run_documents", fake_documents)
+    monkeypatch.setattr(seed, "report_documents", lambda settings, docs: 0)
 
 
 def test_normalize_lowercases_and_strips_email_and_org() -> None:

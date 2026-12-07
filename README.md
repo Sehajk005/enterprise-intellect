@@ -27,7 +27,9 @@ Available today:
 - Invites: an unlocked admin creates a single-use invite code with a configurable expiry (`POST /api/v1/admin/invites`).
 - Invite-based signup (`POST /api/v1/auth/signup`): a new user joins the inviting organisation with an invite code, email and a confirmed password. The role and organisation always come from the invite, never from the request.
 - Server-side role resolution: the caller's role is read from the database on each request, never trusted from the token.
-- Seed script that creates an organisation and its first admin, with optional demo users across two organisations for isolation testing.
+- Seed script that creates an organisation and its first admin, ingests a set of sample company documents (including a policy that is replaced by a newer version and a scanned PDF that is rejected as expected), and can add demo users across two organisations for isolation testing. Re-running skips documents already in the knowledge base.
+- Seed reset that clears the seed organisations' vector namespaces and database rows.
+- A frozen evaluation question set (answerable and not-found questions over the sample documents) with a test that validates its schema and source citations.
 - React web app with sign-in, session restore through the refresh cookie, and route guards for signed-in and admin-only pages.
 - App shell with a sidebar, account menu, light/dark/system theme switch, and a mode switch between the knowledge and documents views.
 - Admin mode in the web app: a passkey dialog sets or unlocks an admin session, shows a session banner, and gives access to the admin console pages.
@@ -111,7 +113,7 @@ The backend applies database migrations on start. Then create the first organisa
 docker compose exec backend python scripts/seed.py
 ```
 
-Add `--demo-users` for extra demo accounts in two organisations, and `--reset` to delete the seed organisations' database rows first (refused when `APP_ENV=production`).
+The seed also creates the Pinecone index if it is missing and ingests the sample documents, so it needs valid `GEMINI_API_KEY` and `PINECONE_API_KEY` values. Add `--demo-users` for extra demo accounts in two organisations, and `--reset` to delete the seed organisations' vectors and database rows first (refused when `APP_ENV=production`).
 
 | Service      | URL                                 |
 | ------------ | ----------------------------------- |
@@ -208,9 +210,9 @@ backend/
     providers/     embeddings, vector index, file storage, job runner (live and fake)
     schemas/       Pydantic schemas
   alembic/         database migrations
-  scripts/         operational scripts (seed)
-  seed_docs/       sample documents
-  eval/            evaluation fixtures
+  scripts/         operational scripts (seed, sample document ingestion)
+  seed_docs/       sample company documents
+  eval/            evaluation question sets
   tests/           unit and integration tests
 frontend/
   src/
@@ -250,6 +252,7 @@ docker-compose.yml local stack
 - [ ] Grounded chat with citations and a fixed reply when nothing relevant is found
 - [ ] Document summaries
 - [ ] Admin tools and usage reporting
-- [ ] Evaluation suite for answer quality and tenant isolation
+- [x] Evaluation question set over the sample documents
+- [ ] Evaluation runner for answer quality and tenant isolation
 
 <!-- /auto:roadmap -->

@@ -25,6 +25,7 @@ from app.core.scope import Scope
 from app.models.document import Document
 from app.models.enums import DocScope
 from app.models.organization import Organization
+from app.models.user import User
 from app.providers.vectors import IndexMatch, IndexRecord, MetadataValue, VectorIndex
 from app.repositories.base import BaseRepository, ScopeMismatchError
 
@@ -131,6 +132,42 @@ class VectorRepository:
         BaseRepository._require_scope(scope)
         doc = await self._document_for(scope, doc_id)
         return await self._index.delete_by_prefix(doc.namespace, f"{doc.id}#")
+
+    async def delete_organization_namespaces(self, scope: Scope) -> list[str]:
+        """Delete every namespace of the caller's organization: its knowledge base and each
+        user's personal one. Org-wide maintenance, used only by the seed's ``--reset``.
+
+        The names are read from Postgres for ``scope.organization_id`` only, and every one is
+        checked against the organization's patterns before the first delete, so a corrupt row
+        raises ``ScopeMismatchError`` and nothing is deleted. Returns the namespaces that
+        existed. Upstream errors propagate.
+        """
+        BaseRepository._require_scope(scope)
+        org = scope.organization_id
+        candidates: set[str] = {f"org_{org}_kb"}
+        active = await self._session.scalar(
+            select(Organization.active_kb_namespace).where(Organization.id == org)
+        )
+        if active is not None:
+            candidates.add(active)
+        user_ids = await self._session.scalars(select(User.id).where(User.organization_id == org))
+        candidates.update(personal_namespace_for(org, user_id) for user_id in user_ids)
+        doc_namespaces = await self._session.scalars(
+            select(Document.namespace).where(Document.organization_id == org).distinct()
+        )
+        candidates.update(doc_namespaces)
+        personal = re.compile(
+            rf"org_{org}_user_[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}"
+        )
+        names = sorted(candidates)
+        for name in names:
+            if not (_is_kb_namespace(org, name) or personal.fullmatch(name)):
+                raise ScopeMismatchError("namespace does not belong to the organization")
+        deleted: list[str] = []
+        for name in names:
+            if await self._index.delete_namespace(name):
+                deleted.append(name)
+        return deleted
 
     # -- lookups ----------------------------------------------------------------------------
     async def _document_for(self, scope: Scope, doc_id: uuid.UUID) -> Document:
