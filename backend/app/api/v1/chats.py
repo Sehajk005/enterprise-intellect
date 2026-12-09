@@ -5,7 +5,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
 
-from app.core.deps import ChatServiceDep, CurrentUserDep
+from app.core.deps import ChatServiceDep, CurrentUserDep, MessageStreamServiceDep
+from app.core.sse import EventStreamResponse
 from app.models.enums import ChatMode
 from app.schemas.chats import (
     ChatCreateIn,
@@ -13,6 +14,7 @@ from app.schemas.chats import (
     ChatModeLiteral,
     ChatRenameIn,
     ChatSummaryOut,
+    MessageIn,
 )
 
 router = APIRouter(prefix="/chats", tags=["chats"])
@@ -56,3 +58,19 @@ async def rename_chat(
 @router.delete("/{chat_id}", status_code=204, response_class=Response)
 async def delete_chat(chat_id: uuid.UUID, current: CurrentUserDep, service: ChatServiceDep) -> None:
     await service.delete_chat(current.scope, chat_id)
+
+
+@router.post(
+    "/{chat_id}/messages",
+    response_class=EventStreamResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def send_message(
+    chat_id: uuid.UUID,
+    body: MessageIn,
+    current: CurrentUserDep,
+    service: MessageStreamServiceDep,
+) -> EventStreamResponse:
+    # start() runs the ownership checks first, so a 404/409 is plain JSON, not a stream.
+    events = await service.start(current.scope, chat_id, body.content)
+    return EventStreamResponse(events)

@@ -48,6 +48,7 @@ class AnswerStarted:
 
     message_id: uuid.UUID  # the id the assistant message will be stored with
     rewritten_query: str | None
+    top_score: float | None = None  # internal: kept with a partial answer, never sent in `meta`
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +154,34 @@ class RagService:
         rid = request_id or get_request_id()  # captured now, inside the request context
         return self._run(scope, chat.id, chat.title, question, rid)
 
+    async def record_interrupted_answer(
+        self,
+        scope: Scope,
+        chat_id: uuid.UUID,
+        *,
+        message_id: uuid.UUID | None,
+        content: str,
+        rewritten_query: str | None,
+        top_score: float | None,
+        request_id: str | None,
+    ) -> bool:
+        """Stores the assistant side of a failed or cut-off turn: status ``error``, the text
+        streamed so far (may be empty) and no citations (CHAT-05). ``False`` when the caller no
+        longer owns the chat. Never commits and never logs text."""
+        stored = await self._messages.insert(
+            scope,
+            chat_id,
+            message_id=message_id,
+            role=MessageRole.ASSISTANT,
+            content=content,
+            status=MessageStatus.ERROR,
+            citations=(),
+            rewritten_query=rewritten_query,
+            top_score=top_score,
+            request_id=request_id,
+        )
+        return stored is not None
+
     async def _run(
         self,
         scope: Scope,
@@ -190,12 +219,18 @@ class RagService:
                 not_found_text=KB_NOT_FOUND_REPLY,
             )
             prompt_version = prompt.version
-            yield AnswerStarted(message_id, rewrite.rewritten_query)
+            yield AnswerStarted(message_id, rewrite.rewritten_query, decision.top_score)
             parts: list[str] = []
-            async for piece in self._gate.open_stream(decision, prompt, usage=usage):
-                if piece:
-                    parts.append(piece)
-                    yield AnswerToken(piece)
+            pieces = self._gate.open_stream(decision, prompt, usage=usage)
+            try:
+                async for piece in pieces:
+                    if piece:
+                        parts.append(piece)
+                        yield AnswerToken(piece)
+            finally:
+                aclose = getattr(pieces, "aclose", None)
+                if aclose is not None:
+                    await aclose()  # generation stops when the turn is closed (FR-3.3-05)
             reply = "".join(parts)
             content, status = KB_NOT_FOUND_REPLY, MessageStatus.NOT_FOUND
             if reply.strip():
