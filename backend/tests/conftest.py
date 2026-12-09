@@ -5,9 +5,8 @@
   database created once per test session on the Compose ``db`` service and dropped
   at the end. If Postgres is unreachable, tests that use it are skipped with a hint.
 - Providers: ``PROVIDERS=fake`` is the suite default, so the factories return the in-process
-  fakes (``app/providers/fake_*.py``, re-exported from ``tests/fakes``; the LLM fake arrives in
-  3.2.1). Tests marked ``live`` get ``PROVIDERS=live``; ``use_live_providers`` does the same for
-  one test.
+  fakes (``app/providers/fake_*.py``, re-exported from ``tests/fakes``).
+  Tests marked ``live`` get ``PROVIDERS=live``; ``use_live_providers`` does the same for one test.
 - ``_network_policy`` (autouse): every non-live test runs behind ``tests.network_guard``, which
   blocks anything but loopback and the test database. ``network_guard`` is for tests that
   expect a block.

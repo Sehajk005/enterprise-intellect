@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     embedding_dim: PositiveInt = 3072
     llm_temperature: float = Field(default=0.2, ge=0, le=2)
     max_output_tokens: PositiveInt = 1024
+    llm_timeout_s: float = Field(default=30.0, gt=0, le=300)
     # Task instructions for gemini-embedding-2; "{text}" is replaced by the chunk or question.
     embedding_doc_instruction: str = "title: none | text: {text}"
     embedding_query_instruction: str = "task: search result | query: {text}"
@@ -97,6 +98,7 @@ class Settings(BaseSettings):
     top_k: PositiveInt = 5
     similarity_threshold: float = Field(default=0.5, ge=0, le=1)
     history_messages: NonNegativeInt = 6
+    history_max_tokens: PositiveInt = 3000
     chunker: Literal["sa-1"] = "sa-1"
     chunk_min_tokens: PositiveInt = 500
     chunk_max_tokens: PositiveInt = 800
