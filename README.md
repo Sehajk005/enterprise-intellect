@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell and admin document ingestion are in place, and chat history management is available. The retrieval and answer-generation engine is built and tested in the backend, with the chat endpoint and screens still to come.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell, admin document ingestion, chat history management and a streamed chat answer endpoint are in place, with the chat screens still to come.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -45,7 +45,8 @@ Available today:
 - Deleting a document removes its vectors, stored files and database row, and can be repeated safely if a step fails part-way.
 - Audit log entries for document upload, replace, retry and delete.
 - Chat history API under `/api/v1/chats` for signed-in users: list chats by mode (`GET /chats?mode=`), create a knowledge-base chat (`POST`), open a chat with its messages (`GET /{id}`), rename (`PATCH /{id}`) and delete (`DELETE /{id}`). Chats and messages are tenant-scoped, so users only ever see their own.
-- Grounded answer engine in the backend (not yet exposed over HTTP): follow-up questions are rewritten using a token-budgeted history window, relevant chunks are retrieved from the organisation's vector namespace, a similarity gate returns a fixed "not found" reply when nothing is relevant, and answers are generated from versioned prompts with citations resolved to source documents and pages.
+- Grounded answer engine: follow-up questions are rewritten using a token-budgeted history window, relevant chunks are retrieved from the organisation's vector namespace, a similarity gate returns a fixed "not found" reply when nothing is relevant, and answers are generated from versioned prompts with citations resolved to source documents and pages.
+- Streamed chat answers: `POST /api/v1/chats/{id}/messages` takes a question and replies as a server-sent event stream (answer started, text tokens, then a final event with citations, or an error event). Ownership and conflict problems return plain JSON errors before any stream starts, and a client disconnect ends the turn cleanly.
 - LLM provider for Gemini with streaming, timeouts and retries, behind an interface and selected by configuration.
 - A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
@@ -65,7 +66,7 @@ Available today:
 | Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose                |
 | Vectors and AI  | Pinecone serverless (vector index), Google Gemini (embeddings and answers via google-genai) |
 | Parsing         | pypdf, python-docx                                                                          |
-| Planned         | Chat endpoint with streamed answers                                                         |
+| Planned         | Chat screens that consume the streamed answers                                              |
 
 <!-- /auto:stack -->
 
@@ -73,7 +74,7 @@ Available today:
 
 ## Architecture
 
-The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Uploads return immediately and a background job parses, chunks and embeds each document into Pinecone. Pinecone (vectors) and Gemini (embeddings and answer generation) sit behind provider interfaces chosen by configuration. A retrieval and answer service rewrites the question, searches the vector index, applies a similarity gate and generates a cited answer; exposing it through a chat endpoint is planned.
+The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Uploads return immediately and a background job parses, chunks and embeds each document into Pinecone. Pinecone (vectors) and Gemini (embeddings and answer generation) sit behind provider interfaces chosen by configuration. A retrieval and answer service rewrites the question, searches the vector index, applies a similarity gate and generates a cited answer; the chat endpoint streams its answer to the client as server-sent events.
 
 ```mermaid
 flowchart LR
@@ -81,7 +82,7 @@ flowchart LR
     API --> PG[("PostgreSQL")]
     API --> Pinecone[("Pinecone")]
     API --> Gemini["Gemini embeddings and answers"]
-    API -.-> Chat["Chat endpoint (planned)"]
+    API -.-> Chat["Chat screens (planned)"]
 ```
 
 <!-- /auto:architecture -->
@@ -254,7 +255,8 @@ docker-compose.yml local stack
 - [x] Document ingestion into the vector index
 - [x] Chat history: create, list, open, rename and delete chats
 - [x] Vector search for retrieval and grounded answer engine with citations
-- [ ] Chat endpoint and screens with streamed answers
+- [x] Chat endpoint with streamed answers
+- [ ] Chat screens
 - [ ] Document summaries
 - [ ] Admin tools and usage reporting
 - [x] Evaluation question set over the sample documents

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Final
 
+import anyio
 from fastapi import BackgroundTasks, Depends, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
@@ -21,6 +22,7 @@ from app.repositories.documents import DocumentRepository
 from app.repositories.invites import InviteRepository
 from app.repositories.messages import MessageRepository
 from app.repositories.refresh_tokens import RefreshTokenRepository
+from app.repositories.usage_log import UsageLogRepository
 from app.repositories.users import UserRepository
 from app.repositories.vectors import VectorRepository
 from app.services.admin import AdminService
@@ -34,6 +36,10 @@ from app.services.document_delete import (
     DocumentDeletionService,
 )
 from app.services.ingestion import IngestionService
+from app.services.message_stream import MessageStreamService, TurnUnit, TurnUnitOfWork
+from app.services.rag import RagService
+
+TURN_CLEANUP_TIMEOUT_S: Final = 5.0
 
 # auto_error=False so a missing or non-Bearer header reaches us and gets our 401 shape.
 _bearer = HTTPBearer(auto_error=False)
@@ -259,3 +265,55 @@ def get_chat_service(
 
 
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+
+
+def provide_turn_units(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> TurnUnitOfWork:
+    """One fresh session per streamed turn (spec 3.3.1).
+
+    Not ``DbSession``: that one commits and closes when the route function returns, before the
+    body streams. Only an explicit ``commit`` persists; leaving the unit without it rolls back.
+    """
+    sessionmaker = request.app.state.db_sessionmaker
+    llm = request.app.state.llm_provider
+    embeddings = request.app.state.embedding_provider
+    index = request.app.state.vector_index
+
+    @asynccontextmanager
+    async def unit() -> AsyncIterator[TurnUnit]:
+        session = sessionmaker()
+        try:
+            yield TurnUnit(
+                rag=RagService.from_settings(
+                    settings,
+                    llm=llm,
+                    embeddings=embeddings,
+                    chats=ChatRepository(session),
+                    messages=MessageRepository(session),
+                    users=UserRepository(session),
+                    documents=DocumentRepository(session),
+                    vectors=VectorRepository(session, index, dimension=settings.embedding_dim),
+                    usage_log=UsageLogRepository(session),
+                ),
+                commit=session.commit,
+            )
+        finally:
+            # Shielded and time-bounded: a cancelled stream must still return its connection.
+            with anyio.move_on_after(TURN_CLEANUP_TIMEOUT_S, shield=True):
+                try:
+                    if session.in_transaction():
+                        await session.rollback()  # uncommitted work never persists
+                finally:
+                    await session.close()
+
+    return unit
+
+
+def get_message_stream_service(
+    units: Annotated[TurnUnitOfWork, Depends(provide_turn_units)],
+) -> MessageStreamService:
+    return MessageStreamService(units)
+
+
+MessageStreamServiceDep = Annotated[MessageStreamService, Depends(get_message_stream_service)]
