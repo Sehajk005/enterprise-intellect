@@ -9,10 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import ConfigError, Settings
 from app.providers.embeddings import EmbeddingProvider
 from app.providers.fake_embeddings import FakeEmbeddingProvider
+from app.providers.fake_llm import FakeLLMProvider
 from app.providers.fake_storage import TempDirFileStorage
 from app.providers.fake_vectors import InMemoryVectorIndex
 from app.providers.gemini_embeddings import GeminiEmbeddingProvider
+from app.providers.gemini_llm import GeminiLLMProvider
 from app.providers.jobs import BackgroundTasksJobRunner, JobContext, JobResources, JobRunner
+from app.providers.llm import LLMProvider
 from app.providers.pinecone_vectors import PineconeVectorIndex
 from app.providers.storage import FileStorage, LocalFileStorage
 from app.providers.vectors import VectorIndex
@@ -43,6 +46,13 @@ def get_embedding_provider(settings: Settings) -> EmbeddingProvider:
     return GeminiEmbeddingProvider.from_settings(settings)
 
 
+def get_llm_provider(settings: Settings) -> LLMProvider:
+    """The configured LLMProvider. Only place an implementation is chosen."""
+    if _use_fakes(settings):
+        return FakeLLMProvider.from_settings(settings)
+    return GeminiLLMProvider.from_settings(settings)
+
+
 def get_vector_index(settings: Settings) -> VectorIndex:
     """The configured VectorIndex. Only place an implementation is chosen."""
     if _use_fakes(settings):
@@ -67,9 +77,11 @@ __all__ = [
     "JobContext",
     "JobResources",
     "JobRunner",
+    "LLMProvider",
     "VectorIndex",
     "get_embedding_provider",
     "get_file_storage",
     "get_job_runner",
+    "get_llm_provider",
     "get_vector_index",
 ]

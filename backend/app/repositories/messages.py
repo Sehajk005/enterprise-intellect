@@ -122,8 +122,10 @@ class MessageRepository(BaseRepository[Message]):
         rewritten_query: str | None = None,
         top_score: float | None = None,
         request_id: str | None = None,
+        message_id: uuid.UUID | None = None,
     ) -> Message | None:
-        """Writes one message and bumps the chat; ``None`` when the caller does not own the chat."""
+        """Writes one message and bumps the chat; ``None`` when the caller does not own the chat.
+        ``message_id`` is for an id announced before the row is written."""
         self._require_scope(scope)
         payload = validate_citations(citations)
         # clock_timestamp() advances per statement (now() would tie inside one transaction), and
@@ -150,4 +152,6 @@ class MessageRepository(BaseRepository[Message]):
             request_id=request_id[:REQUEST_ID_MAX_LENGTH] if request_id else None,
             created_at=stamp,
         )
+        if message_id is not None:
+            message.id = message_id
         return await super().add(scope, message)

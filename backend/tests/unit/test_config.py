@@ -311,6 +311,7 @@ def test_embedding_instruction_and_limits_defaults(monkeypatch: pytest.MonkeyPat
         "EMBEDDING_QUERY_INSTRUCTION",
         "EMBEDDING_BATCH_SIZE",
         "EMBEDDING_TIMEOUT_S",
+        "LLM_TIMEOUT_S",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -320,6 +321,7 @@ def test_embedding_instruction_and_limits_defaults(monkeypatch: pytest.MonkeyPat
     assert settings.embedding_query_instruction == "task: search result | query: {text}"
     assert settings.embedding_batch_size == 100
     assert settings.embedding_timeout_s == 30.0
+    assert settings.llm_timeout_s == 30.0
 
 
 @pytest.mark.parametrize("name", ["EMBEDDING_DOC_INSTRUCTION", "EMBEDDING_QUERY_INSTRUCTION"])
@@ -339,6 +341,10 @@ def test_embedding_instruction_needs_text_placeholder_exactly_once(
         ("EMBEDDING_BATCH_SIZE", "0"),
         ("EMBEDDING_BATCH_SIZE", "101"),
         ("EMBEDDING_TIMEOUT_S", "0"),
+        ("LLM_TIMEOUT_S", "0"),
+        ("LLM_TIMEOUT_S", "-1"),
+        ("LLM_TIMEOUT_S", "301"),
+        ("LLM_TIMEOUT_S", "abc"),
     ],
 )
 def test_embedding_limits_are_bounded(

@@ -2,7 +2,7 @@
 
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
 from typing import Any, Final, NamedTuple, cast
 
@@ -187,6 +187,33 @@ class DocumentRepository(BaseRepository[Document]):
             self._group_range(scope, doc_scope),
             Document.status.in_(_values(ACTIVE_FOR_DUPLICATES)),
         )
+
+    async def ready_ids(
+        self, scope: Scope, doc_ids: Collection[uuid.UUID], *, doc_scope: DocScope
+    ) -> set[uuid.UUID]:
+        """The subset of ``doc_ids`` that are ``ready`` documents in the caller's range: the
+        caller's organization, the given doc scope, and (for personal) the caller as owner. Ids of
+        other organizations, other owners, the other doc scope or any non-ready status are left
+        out, so a foreign or stale id looks like a non-ready one. Read-only, never commits."""
+        self._require_scope(scope)
+        if not doc_ids:
+            return set()
+        statement = select(Document.id).where(
+            self._group_range(scope, doc_scope),
+            Document.status == DocStatus.READY.value,
+            Document.id.in_(list(doc_ids)),
+        )
+        return set((await self._session.scalars(statement)).all())
+
+    async def has_ready(self, scope: Scope, *, doc_scope: DocScope) -> bool:
+        """Whether the caller's range (organization, doc scope and, for personal, the caller as
+        owner) holds at least one ``ready`` document. Read-only, never commits."""
+        self._require_scope(scope)
+        ready = select(Document.id).where(
+            self._group_range(scope, doc_scope),
+            Document.status == DocStatus.READY.value,
+        )
+        return bool(await self._session.scalar(select(ready.exists())))
 
     async def find_kb_by_content_hash(self, scope: Scope, content_hash: str) -> Document | None:
         """The newest knowledge-base row of the caller's organization with this content hash, in

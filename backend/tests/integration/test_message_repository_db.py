@@ -387,6 +387,28 @@ async def test_request_id_longer_than_64_is_truncated(world: _World) -> None:
     assert rows[short_msg.id].request_id == short_id
 
 
+# spec 3.2.8, plan test 31
+async def test_insert_uses_given_message_id(world: _World) -> None:
+    chat = await world.add_chat()
+    mid = uuid.uuid4()
+    async with world.sessions() as s:
+        repo = MessageRepository(s)
+        given = await repo.insert(
+            world.scope_a, chat, role=MessageRole.ASSISTANT, content="given", message_id=mid
+        )
+        generated = await repo.insert(
+            world.scope_a, chat, role=MessageRole.ASSISTANT, content="generated"
+        )
+        await s.commit()
+    assert given is not None and generated is not None
+    assert given.id == mid
+    assert generated.id is not None and generated.id != mid
+    assert [(m.id, m.content) for m in await world.read(chat)] == [
+        (mid, "given"),
+        (generated.id, "generated"),
+    ]
+
+
 @dataclass
 class _Api:
     http: httpx.AsyncClient

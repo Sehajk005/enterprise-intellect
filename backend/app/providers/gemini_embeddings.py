@@ -1,4 +1,4 @@
-"""Gemini implementation of EmbeddingProvider. The only module that imports google.genai.
+"""Gemini implementation of EmbeddingProvider. Shares the google.genai import with gemini_llm.py.
 
 Texts are sent as one ``types.Content`` per text: the SDK merges a plain list of strings into a
 single content (one aggregated embedding) for gemini-embedding-2. Every call goes through
