@@ -7,18 +7,30 @@ import pytest
 
 from app.core.config import ConfigError, get_settings, load_settings
 from app.main import create_app
-from app.providers import get_embedding_provider, get_file_storage, get_vector_index
+from app.providers import (
+    get_embedding_provider,
+    get_file_storage,
+    get_llm_provider,
+    get_vector_index,
+)
 from app.providers.fake_embeddings import FakeEmbeddingProvider
+from app.providers.fake_llm import FakeLLMProvider
 from app.providers.fake_storage import TempDirFileStorage
 from app.providers.fake_vectors import InMemoryVectorIndex
 from app.providers.gemini_embeddings import GeminiEmbeddingProvider
+from app.providers.gemini_llm import GeminiLLMProvider
 from app.providers.pinecone_vectors import PineconeVectorIndex
 from app.providers.storage import LocalFileStorage
 from tests.network_guard import NetworkGuard
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
-FAKE_CLASSES = {"FakeEmbeddingProvider", "InMemoryVectorIndex", "TempDirFileStorage"}
-FAKE_MODULES = ("fake_embeddings.py", "fake_vectors.py", "fake_storage.py")
+FAKE_CLASSES = {
+    "FakeEmbeddingProvider",
+    "FakeLLMProvider",
+    "InMemoryVectorIndex",
+    "TempDirFileStorage",
+}
+FAKE_MODULES = ("fake_embeddings.py", "fake_llm.py", "fake_vectors.py", "fake_storage.py")
 
 
 # 17 (EV-13)
@@ -41,6 +53,7 @@ async def test_FR_2_1_08_fake_switch_selects_every_fake() -> None:
     assert isinstance(embeddings, FakeEmbeddingProvider)
     assert embeddings.dimension == settings.embedding_dim
     assert isinstance(get_vector_index(settings), InMemoryVectorIndex)
+    assert isinstance(get_llm_provider(settings), FakeLLMProvider)
     app = create_app()
     try:
         assert isinstance(app.state.vector_index, InMemoryVectorIndex)
@@ -61,6 +74,7 @@ async def test_live_switch_selects_real_implementations_without_io(
     assert type(storage) is LocalFileStorage
     assert storage.root == (tmp_path / "live").resolve()
     assert isinstance(get_embedding_provider(settings), GeminiEmbeddingProvider)
+    assert isinstance(get_llm_provider(settings), GeminiLLMProvider)
     index = get_vector_index(settings)
     try:
         assert isinstance(index, PineconeVectorIndex)
@@ -77,7 +91,7 @@ def test_fake_providers_refused_in_production(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("PROVIDERS", "fake")
     get_settings.cache_clear()
     settings = get_settings()
-    for factory in (get_file_storage, get_embedding_provider, get_vector_index):
+    for factory in (get_file_storage, get_embedding_provider, get_vector_index, get_llm_provider):
         with pytest.raises(ConfigError, match="PROVIDERS") as exc:
             factory(settings)
         assert "production" in str(exc.value)
@@ -90,6 +104,7 @@ def test_fake_providers_refused_in_production(monkeypatch: pytest.MonkeyPatch) -
     live = get_settings()
     assert type(get_file_storage(live)) is LocalFileStorage
     assert isinstance(get_embedding_provider(live), GeminiEmbeddingProvider)
+    assert isinstance(get_llm_provider(live), GeminiLLMProvider)
 
 
 def _app_sources() -> list[Path]:

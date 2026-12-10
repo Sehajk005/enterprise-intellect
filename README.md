@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell and admin document ingestion are in place, and retrieval and chat are being built on top of them.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell, admin document ingestion, chat history management, a streamed chat answer endpoint and the knowledge chat screens are in place.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -44,6 +44,11 @@ Available today:
 - Request bodies above the upload size limit are rejected early.
 - Deleting a document removes its vectors, stored files and database row, and can be repeated safely if a step fails part-way.
 - Audit log entries for document upload, replace, retry and delete.
+- Chat history API under `/api/v1/chats` for signed-in users: list chats by mode (`GET /chats?mode=`), create a knowledge-base chat (`POST`), open a chat with its messages (`GET /{id}`), rename (`PATCH /{id}`) and delete (`DELETE /{id}`). Chats and messages are tenant-scoped, so users only ever see their own.
+- Grounded answer engine: follow-up questions are rewritten using a token-budgeted history window, relevant chunks are retrieved from the organisation's vector namespace, a similarity gate returns a fixed "not found" reply when nothing is relevant, and answers are generated from versioned prompts with citations resolved to source documents and pages.
+- Streamed chat answers: `POST /api/v1/chats/{id}/messages` takes a question and replies as a server-sent event stream (answer started, text tokens, then a final event with citations, or an error event). Ownership and conflict problems return plain JSON errors before any stream starts, and a client disconnect ends the turn cleanly.
+- Knowledge chat screen: a chat history sidebar grouped by date with new, rename and delete, a composer, live streamed answers rendered as sanitised Markdown, citation lists linking answers to source documents and pages, retry for failed answers, and automatic chat titles from the first question.
+- LLM provider for Gemini with streaming, timeouts and retries, behind an interface and selected by configuration.
 - A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
 
@@ -53,16 +58,15 @@ Available today:
 
 ## Tech stack
 
-| Layer           | Technology                                                                                 |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| Backend         | Python 3.12, FastAPI, Pydantic v2                                                          |
-| Database        | PostgreSQL 16, SQLAlchemy 2 (async), asyncpg, Alembic                                      |
-| Auth primitives | argon2-cffi, PyJWT                                                                         |
-| Frontend        | React 19, TypeScript (strict), Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui |
-| Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose               |
-| Vectors and AI  | Pinecone serverless (vector index), Google Gemini (embeddings via google-genai)            |
-| Parsing         | pypdf, python-docx                                                                         |
-| Planned         | Google Gemini answer generation                                                            |
+| Layer           | Technology                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| Backend         | Python 3.12, FastAPI, Pydantic v2                                                           |
+| Database        | PostgreSQL 16, SQLAlchemy 2 (async), asyncpg, Alembic                                       |
+| Auth primitives | argon2-cffi, PyJWT                                                                          |
+| Frontend        | React 19, TypeScript (strict), Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui  |
+| Tooling         | uv, Ruff, mypy, pytest, ESLint, Prettier, Vitest, pre-commit, Docker Compose                |
+| Vectors and AI  | Pinecone serverless (vector index), Google Gemini (embeddings and answers via google-genai) |
+| Parsing         | pypdf, python-docx                                                                          |
 
 <!-- /auto:stack -->
 
@@ -70,15 +74,14 @@ Available today:
 
 ## Architecture
 
-The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Uploads return immediately and a background job parses, chunks and embeds each document into Pinecone. Pinecone (vectors) and Gemini (embeddings) sit behind provider interfaces chosen by configuration; answer generation is planned.
+The browser talks to a FastAPI service under `/api/v1`. Routers validate input and call a single service; services use repositories for all data access, and every repository call is scoped to the caller's organisation and user. Postgres holds relational data today. Uploads return immediately and a background job parses, chunks and embeds each document into Pinecone. Pinecone (vectors) and Gemini (embeddings and answer generation) sit behind provider interfaces chosen by configuration. A retrieval and answer service rewrites the question, searches the vector index, applies a similarity gate and generates a cited answer; the chat endpoint streams its answer to the client as server-sent events, which the chat screen renders as they arrive.
 
 ```mermaid
 flowchart LR
     Browser["React app (Vite)"] --> API["FastAPI /api/v1"]
     API --> PG[("PostgreSQL")]
     API --> Pinecone[("Pinecone")]
-    API --> Gemini["Gemini embeddings"]
-    API -.-> LLM["Gemini answers (planned)"]
+    API --> Gemini["Gemini embeddings and answers"]
 ```
 
 <!-- /auto:architecture -->
@@ -143,10 +146,10 @@ Configuration comes from environment variables; copy `.env.example` to `.env`. V
 | `ACCESS_TOKEN_TTL_MIN`, `REFRESH_TOKEN_TTL_DAYS`, `ADMIN_TOKEN_TTL_MIN`, `INVITE_TTL_DAYS`                | no       | Token and invite lifetimes                                                                                 |
 | `PASSKEY_MAX_ATTEMPTS`, `PASSKEY_LOCK_MIN`                                                                | no       | Passkey attempt limit and lockout duration                                                                 |
 | `SEED_ORG_NAME`, `SEED_ADMIN_EMAIL`                                                                       | no       | Organisation name and admin email created by the seed script                                               |
-| `LLM_MODEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIM`, `LLM_TEMPERATURE`, `MAX_OUTPUT_TOKENS`                   | no       | Gemini model settings                                                                                      |
+| `LLM_MODEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIM`, `LLM_TEMPERATURE`, `MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT_S`  | no       | Gemini model settings and LLM call timeout                                                                 |
 | `EMBEDDING_DOC_INSTRUCTION`, `EMBEDDING_QUERY_INSTRUCTION`, `EMBEDDING_BATCH_SIZE`, `EMBEDDING_TIMEOUT_S` | no       | Embedding task instructions (must contain `{text}` once), batch size (max 100) and request timeout         |
 | `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION`                                                     | no       | Pinecone index settings                                                                                    |
-| `TOP_K`, `SIMILARITY_THRESHOLD`, `HISTORY_MESSAGES`                                                       | no       | Retrieval and grounding settings                                                                           |
+| `TOP_K`, `SIMILARITY_THRESHOLD`, `HISTORY_MESSAGES`, `HISTORY_MAX_TOKENS`                                 | no       | Retrieval and grounding settings                                                                           |
 | `CHUNKER`, `CHUNK_MIN_TOKENS`, `CHUNK_MAX_TOKENS`, `CHUNK_OVERLAP_TOKENS`                                 | no       | Chunker version (`sa-1`, structure-aware) and chunk size and overlap in estimated tokens                   |
 | `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                                      | no       | File storage, upload size limit (default 10 MB) and summary size limit                                     |
 
@@ -207,7 +210,8 @@ backend/
     repositories/  tenant-scoped data access
     services/      business logic
     ingestion/     file validation, PDF/DOCX/TXT parsers, text store, chunker, parsing entry point
-    providers/     embeddings, vector index, file storage, job runner (live and fake)
+    prompts/       versioned answer and query-rewrite prompts
+    providers/     embeddings, LLM, vector index, file storage, job runner (live and fake)
     schemas/       Pydantic schemas
   alembic/         database migrations
   scripts/         operational scripts (seed, sample document ingestion)
@@ -218,7 +222,7 @@ frontend/
   src/
     api/           typed API client and endpoint calls
     auth/          session, token refresh, route guards, admin mode
-    components/    layout, sidebar, auth forms, admin, documents, UI primitives
+    components/    layout, sidebar, chat, auth forms, admin, documents, UI primitives
     pages/         login, sign-up, knowledge, documents, admin pages
     lib/           theme and shared helpers
 .github/workflows/ CI
@@ -248,8 +252,10 @@ docker-compose.yml local stack
 - [x] Embedding, vector index, storage and job-runner providers
 - [x] Structure-aware document chunking
 - [x] Document ingestion into the vector index
-- [ ] Vector search for retrieval
-- [ ] Grounded chat with citations and a fixed reply when nothing relevant is found
+- [x] Chat history: create, list, open, rename and delete chats
+- [x] Vector search for retrieval and grounded answer engine with citations
+- [x] Chat endpoint with streamed answers
+- [x] Chat screens
 - [ ] Document summaries
 - [ ] Admin tools and usage reporting
 - [x] Evaluation question set over the sample documents

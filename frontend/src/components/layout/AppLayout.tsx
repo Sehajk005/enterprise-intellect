@@ -1,8 +1,9 @@
 import { Outlet } from "react-router";
+import type { ApiClient } from "@/api/client";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { FOCUS_RING } from "@/lib/focus";
 
-export function AppLayout() {
+export function AppLayout({ client }: { client?: ApiClient }) {
   return (
     <div className="flex h-dvh bg-background">
       <a
@@ -11,7 +12,7 @@ export function AppLayout() {
       >
         Skip to chat
       </a>
-      <Sidebar />
+      <Sidebar client={client} />
       <main
         id="main"
         tabIndex={-1}

@@ -24,6 +24,8 @@ export interface ApiRequestInit {
 
 export interface ApiClient {
   request<T>(path: string, init?: ApiRequestInit): Promise<T>;
+  /** Like request(), but returns the ok Response with its body unread (SSE). */
+  stream(path: string, init?: ApiRequestInit): Promise<Response>;
 }
 
 export function createApiClient(deps: {
@@ -122,14 +124,15 @@ export function createApiClient(deps: {
     }
   }
 
-  async function request<T>(
+  /** Sends the request, refreshes once on 401, and returns an ok response or throws. */
+  async function fetchOk(
     path: string,
-    init: ApiRequestInit = {},
-  ): Promise<T> {
+    init: ApiRequestInit,
+  ): Promise<Response> {
     const sentToken = init.auth === false ? null : store.getAccessToken();
     const sentAdmin = adminTokenFor(path);
     const res = await send(path, init, sentToken);
-    if (res.ok) return readBody<T>(res, init.signal);
+    if (res.ok) return res;
 
     const err = await parseApiError(res);
     init.signal?.throwIfAborted();
@@ -147,14 +150,28 @@ export function createApiClient(deps: {
     init.signal?.throwIfAborted();
     const retrySentAdmin = adminTokenFor(path);
     const retry = await send(path, init, token);
-    if (retry.ok) return readBody<T>(retry, init.signal);
+    if (retry.ok) return retry;
     const retryErr = await parseApiError(retry);
     init.signal?.throwIfAborted();
     signalAdmin(path, retryErr, retrySentAdmin);
     throw retryErr;
   }
 
-  return { request };
+  async function request<T>(
+    path: string,
+    init: ApiRequestInit = {},
+  ): Promise<T> {
+    return readBody<T>(await fetchOk(path, init), init.signal);
+  }
+
+  async function stream(
+    path: string,
+    init: ApiRequestInit = {},
+  ): Promise<Response> {
+    return fetchOk(path, init);
+  }
+
+  return { request, stream };
 }
 
 export const apiClient: ApiClient = createApiClient({

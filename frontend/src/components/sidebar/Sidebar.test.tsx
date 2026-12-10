@@ -37,12 +37,16 @@ function renderShell(
   };
   const request = vi.fn(async () => undefined);
   const client = { request } as unknown as ApiClient;
+  const chatRequest = vi.fn(async (path: string) =>
+    path.startsWith("/chats") ? [] : undefined,
+  );
+  const chatClient = { request: chatRequest } as unknown as ApiClient;
   const utils = renderWithProviders(
     <AuthContext.Provider value={value}>
       <AdminModeProvider client={client} store={createTokenStore()}>
         <PathProbe />
         <Routes>
-          <Route element={<AppLayout />}>
+          <Route element={<AppLayout client={chatClient} />}>
             <Route path="/knowledge" element={<KnowledgePage />} />
             <Route path="/documents" element={<DocumentsPage />} />
           </Route>
@@ -51,7 +55,7 @@ function renderShell(
     </AuthContext.Provider>,
     { route: "/knowledge" },
   );
-  return { ...utils, user: userEvent.setup(), logout, request };
+  return { ...utils, user: userEvent.setup(), logout, request, chatRequest };
 }
 
 beforeEach(() => {
@@ -100,7 +104,7 @@ describe("Sidebar", () => {
   it("25 FR-1.7-04 only the current mode's history list shows, empty", async () => {
     const { user } = renderShell();
     const kb = screen.getByRole("region", { name: "Company Knowledge chats" });
-    expect(within(kb).getByText("No chats yet")).toBeInTheDocument();
+    expect(await within(kb).findByText("No chats yet")).toBeInTheDocument();
     expect(
       screen.queryByRole("region", { name: "My Documents chats" }),
     ).toBeNull();
@@ -190,5 +194,21 @@ describe("Sidebar", () => {
       await screen.findByRole("dialog", { name: "Enter admin passkey" }),
     ).toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("26 New chat is the first control in the knowledge sidebar and absent in My Docs", async () => {
+    const { user, chatRequest } = renderShell();
+    await screen.findByText("No chats yet");
+    screen.getByRole("link", { name: "Skip to chat" }).focus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "New chat" })).toHaveFocus();
+    const nav = screen.getByRole("navigation", { name: "Sidebar" });
+    const first = nav.querySelector("a, button");
+    expect(first).toBe(screen.getByRole("button", { name: "New chat" }));
+    await user.click(screen.getByRole("link", { name: "My Docs" }));
+    expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
+    expect(
+      chatRequest.mock.calls.some(([p]) => String(p).includes("mode=upload")),
+    ).toBe(false);
   });
 });
