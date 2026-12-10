@@ -7,6 +7,8 @@ export const DELETE_CHAT_TITLE = "Delete this chat?";
 export const DELETE_CHAT_DESCRIPTION = "This can't be undone.";
 export const NO_CHATS_MESSAGE = "No chats yet";
 export const LOADING_CHATS_MESSAGE = "Loading chats…";
+/** Title the server gives a new chat; mirrors backend repositories/chats.py NEW_CHAT_TITLE. */
+export const NEW_CHAT_TITLE = "New chat";
 
 export type ChatGroupLabel =
   "Today" | "Yesterday" | "Previous 7 days" | "Older";

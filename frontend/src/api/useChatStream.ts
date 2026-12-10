@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { chatErrorMessage } from "@/lib/chatHistory";
+import { chatErrorMessage, NEW_CHAT_TITLE } from "@/lib/chatHistory";
 import { apiClient, type ApiClient } from "./client";
 import { isApiError } from "./errors";
 import { streamMessage } from "./messages";
 import type { ChatDetail, MessageOut } from "./types";
 import { chatKey } from "./useChat";
+import { chatsKey } from "./useChats";
 
 export interface LiveTurn {
   question: string;
@@ -52,6 +53,10 @@ export function useChatStream(
     async (question: string): Promise<SendResult> => {
       if (inFlight.current) return "ignored";
       inFlight.current = true;
+      // The server titles the chat only when it starts the turn as "New chat".
+      const untitled =
+        queryClient.getQueryData<ChatDetail>(chatKey(chatId))?.title ===
+        NEW_CHAT_TITLE;
       const controller = new AbortController();
       controllerRef.current = controller;
       const { signal } = controller;
@@ -111,6 +116,11 @@ export function useChatStream(
           } else if (ev.type === "done") {
             commit(ev.message);
             markStale();
+            if (untitled) {
+              void queryClient.invalidateQueries({
+                queryKey: chatsKey("kb"),
+              });
+            }
           } else {
             commit(failed());
             markStale();
