@@ -34,6 +34,7 @@ from app.models.enums import AuditAction, DocScope, DocStatus, UserRole
 from app.providers.jobs import JobFunc, JobRunner
 from app.providers.storage import FileStorage
 from app.repositories.audit_log import AuditLogRepository
+from app.repositories.chats import ChatRepository
 from app.repositories.documents import DocumentRepository, VersionGroupState
 from app.schemas.audit import DocReplaceDetail, DocRetryDetail, DocUploadDetail
 from app.schemas.documents import (
@@ -110,7 +111,7 @@ def suggestion_candidates(name: str, start: int, count: int) -> list[str]:
     return out
 
 
-def _to_out(doc: Document) -> DocumentOut:
+def _to_out(doc: Document, *, chat_id: uuid.UUID | None = None) -> DocumentOut:
     return DocumentOut(
         id=doc.id,
         filename=doc.filename,
@@ -122,7 +123,7 @@ def _to_out(doc: Document) -> DocumentOut:
         version=doc.version,
         page_count=doc.page_count,
         uploaded_by_email=None,
-        chat_id=None,
+        chat_id=chat_id,
         created_at=doc.created_at,
     )
 
@@ -161,7 +162,9 @@ class IngestionService:
         *,
         ingest_job: JobFunc,
         audit: AuditLogRepository,
+        chats: ChatRepository | None = None,
     ) -> None:
+        self._chats = chats
         self._documents = documents
         self._storage = storage
         self._jobs = jobs
@@ -193,7 +196,9 @@ class IngestionService:
             on_conflict=upload.on_conflict,
             new_filename=new_name,
         )
+        is_kb = doc_scope is DocScope.KB
         raw_path = await self._storage.save(upload.data)
+        chat_id: uuid.UUID | None = None
         try:
             doc = await self._documents.create_pending(
                 scope,
@@ -203,15 +208,25 @@ class IngestionService:
                 size_bytes=detected.size_bytes,
                 content_hash=content_hash,
                 raw_path=raw_path,
-                category=upload.category,
-                effective_date=upload.effective_date,
+                category=upload.category if is_kb else None,
+                effective_date=upload.effective_date if is_kb else None,
                 version_group_id=(
                     None if resolution.replaces is None else resolution.replaces.version_group_id
                 ),
                 version=resolution.version,
             )
-            if doc_scope is DocScope.KB:
+            if is_kb:
                 await self._audit_upload(scope, doc, resolution)
+            elif self._chats is not None:
+                existing = None
+                if resolution.replaces is not None:
+                    existing = await self._chats.find_upload_chat_for_group(
+                        scope, version_group_id=resolution.replaces.version_group_id
+                    )
+                if existing is not None:
+                    chat_id = existing.id
+                else:
+                    chat_id = (await self._chats.create_upload(scope, document_id=doc.id)).id
         except BaseException:
             try:
                 await self._storage.delete(raw_path)
@@ -226,9 +241,10 @@ class IngestionService:
                 "doc_scope": doc_scope.value,
                 "mime_type": detected.mime_type,
                 "size_bytes": detected.size_bytes,
+                "chat_id": None if chat_id is None else str(chat_id),
             },
         )
-        return _to_out(doc)
+        return _to_out(doc, chat_id=chat_id)
 
     async def retry(self, scope: Scope, doc_scope: DocScope, doc_id: uuid.UUID) -> DocumentOut:
         """Re-run ingestion of a ``failed`` document from its stored raw file (spec 2.4.7)."""

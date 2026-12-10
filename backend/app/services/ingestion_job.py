@@ -37,8 +37,10 @@ from app.core.usage import UsageEvent
 from app.ingestion.chunker import Chunk, Chunker
 from app.ingestion.parsing import parse_document
 from app.ingestion.text_store import save_extracted_text
+from app.models.enums import DocScope
 from app.providers.embeddings import EmbeddingProvider
 from app.providers.storage import FileStorage, StorageError
+from app.repositories.chats import ChatRepository
 from app.repositories.documents import DocumentRepository
 from app.repositories.usage_log import UsageLogRepository
 from app.repositories.vectors import ChunkVector, VectorRepository
@@ -72,6 +74,7 @@ class JobRepositories:
     documents: DocumentRepository
     vectors: VectorRepository
     usage: UsageLogRepository
+    chats: ChatRepository | None = None
 
 
 UnitOfWork = Callable[[], AbstractAsyncContextManager[JobRepositories]]
@@ -159,10 +162,13 @@ class IngestionPipeline:
                 logger.info("ingestion skipped", extra={**fields, "reason": "not_pending"})
                 return IngestOutcome.SKIPPED
             raw_path, mime_type = doc.raw_path, doc.mime_type
+            doc_scope = DocScope(doc.scope)
 
         state = _JobState()
         try:
-            return await self._process(scope, doc_id, raw_path, mime_type, state, started)
+            return await self._process(
+                scope, doc_id, raw_path, mime_type, state, started, doc_scope=doc_scope
+            )
         except Exception as exc:
             await self._fail(scope, doc_id, exc, state)
             raise
@@ -175,6 +181,8 @@ class IngestionPipeline:
         mime_type: str,
         state: _JobState,
         started: float,
+        *,
+        doc_scope: DocScope,
     ) -> IngestOutcome:
         fields = {"doc_id": str(doc_id)}
 
@@ -250,6 +258,11 @@ class IngestionPipeline:
             )
             # Same transaction: v2 'ready' and the older versions 'superseded' commit together.
             superseded = await r.documents.supersede_older_versions(scope, doc_id) if ready else []
+            # A personal Replace: the upload chat follows the new version in the same transaction.
+            if superseded and doc_scope is DocScope.PERSONAL and r.chats is not None:
+                await r.chats.repoint_upload_chats(
+                    scope, from_document_ids=superseded, to_document_id=doc_id
+                )
         if not ready:
             logger.info("ingestion stopped", extra={**fields, "stage": "ready"})
             return IngestOutcome.STOPPED

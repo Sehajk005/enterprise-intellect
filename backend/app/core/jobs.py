@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from app.ingestion.chunker_factory import get_chunker
 from app.providers.jobs import JobContext
+from app.repositories.chats import ChatRepository
 from app.repositories.documents import DocumentRepository
 from app.repositories.usage_log import UsageLogRepository
 from app.repositories.vectors import VectorRepository
@@ -30,6 +31,7 @@ async def ingest_document(ctx: JobContext, doc_id: uuid.UUID) -> None:
                     session, res.vector_index, dimension=res.settings.embedding_dim
                 ),
                 usage=UsageLogRepository(session),
+                chats=ChatRepository(session),
             )
 
     pipeline = IngestionPipeline(

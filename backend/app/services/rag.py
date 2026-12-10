@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from typing import Final, Self
 
 from app.core.config import Settings
-from app.core.errors import ChatNotFoundError, ConflictError
+from app.core.errors import ChatNotFoundError, ConflictError, DocumentDeletedError
 from app.core.logging import get_request_id
 from app.core.scope import Scope
-from app.models.enums import ChatMode, MessageRole, MessageStatus
+from app.models.enums import ChatMode, DocStatus, MessageRole, MessageStatus
 from app.models.message import Message
 from app.prompts import answer_v1
 from app.providers.embeddings import EmbeddingProvider
@@ -146,10 +146,13 @@ class RagService:
     ) -> AsyncIterator[AnswerEvent]:
         """Raises 404 / 409 here, before the caller opens a stream; nothing is written and no
         provider is called until the returned iterator is consumed."""
-        chat = await self._chats.get(scope, chat_id)
-        if chat is None:
+        row = await self._chats.get_summary(scope, chat_id)
+        if row is None:
             raise ChatNotFoundError()
+        chat = row.chat
         if chat.mode == ChatMode.UPLOAD:
+            if chat.document_id is None or row.document_status == DocStatus.DELETING.value:
+                raise DocumentDeletedError()
             raise ConflictError(UPLOAD_CHAT_UNAVAILABLE_MESSAGE)
         rid = request_id or get_request_id()  # captured now, inside the request context
         return self._run(scope, chat.id, chat.title, question, rid)

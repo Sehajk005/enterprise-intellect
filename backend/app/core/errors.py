@@ -122,6 +122,14 @@ class ConflictError(AppError):
     default_message = "This conflicts with an existing item."
 
 
+DOCUMENT_DELETED_MESSAGE = "This document was deleted, so this chat is read-only."
+
+
+class DocumentDeletedError(ConflictError):
+    default_code = "document_deleted"
+    default_message = DOCUMENT_DELETED_MESSAGE
+
+
 class DuplicateNameError(ConflictError):
     default_code = "duplicate_name"
     default_message = "A file with this name already exists."
