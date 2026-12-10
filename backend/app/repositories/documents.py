@@ -35,6 +35,14 @@ IN_FLIGHT: Final = (DocStatus.PENDING, DocStatus.PROCESSING)
 # Rows a newer version replaces. pending/processing/deleting are never touched (spec 2.4.5).
 SUPERSEDABLE: Final = (DocStatus.READY, DocStatus.FAILED)
 
+# Newer versions a personal delete removes together with the requested one (never `ready`).
+NEWER_REMOVED_WITH_PERSONAL_DELETE: Final = (
+    DocStatus.PENDING,
+    DocStatus.PROCESSING,
+    DocStatus.FAILED,
+    DocStatus.DELETING,
+)
+
 
 def _values(statuses: Sequence[DocStatus]) -> list[str]:
     return [status.value for status in statuses]
@@ -506,22 +514,23 @@ class DocumentRepository(BaseRepository[Document]):
     async def mark_deleting(
         self, scope: Scope, *, doc_scope: DocScope, doc_id: uuid.UUID
     ) -> list[DeletionTarget]:
-        """Set the target (any status) and its older superseded versions to ``deleting``.
+        """Set the target (any status) and its older superseded versions to ``deleting``; for a
+        personal document also its newer unfinished versions (a Replace in flight or failed).
 
-        The target row is read ``FOR UPDATE``: it waits for a job batch that holds the row lock
+        The rows are locked ``FOR UPDATE``: this waits for a job batch that holds the row lock
         until that batch's upsert commits. Nothing is written when the id is out of range
         (missing, another organization, another owner, or the wrong scope). Returns the rows to
-        clean up, oldest version first (the requested row last). Never commits.
+        clean up, oldest version first, the requested row last. Never commits.
         """
         self._require_scope(scope)
         in_range = self._group_range(scope, doc_scope)
-        target = (
-            await self._session.execute(
-                select(Document.version_group_id, Document.version)
-                .where(in_range, Document.id == doc_id)
-                .with_for_update()
-            )
-        ).one_or_none()
+        read_target = select(Document.version_group_id, Document.version).where(
+            in_range, Document.id == doc_id
+        )
+        if doc_scope is DocScope.KB:
+            read_target = read_target.with_for_update()
+        # Personal: no lock here (group and version never change); the newest-first lock is below.
+        target = (await self._session.execute(read_target)).one_or_none()
         if target is None:
             return []
         group_id, version = target
@@ -530,9 +539,29 @@ class DocumentRepository(BaseRepository[Document]):
             Document.version < version,
             Document.status.in_([DocStatus.SUPERSEDED.value, DocStatus.DELETING.value]),
         )
+        selected: ColumnElement[bool] = or_(Document.id == doc_id, older_superseded)
+        if doc_scope is DocScope.PERSONAL:
+            # A Replace still in flight (or failed) is invisible to the user: remove it with the
+            # document. Lock newest first, the order the ingestion job takes, so they never deadlock.
+            newer_unfinished = and_(
+                Document.version_group_id == group_id,
+                Document.version > version,
+                Document.status.in_(_values(NEWER_REMOVED_WITH_PERSONAL_DELETE)),
+            )
+            locked = (
+                await self._session.execute(
+                    select(Document.id)
+                    .where(in_range, or_(Document.id == doc_id, newer_unfinished))
+                    .order_by(Document.version.desc())
+                    .with_for_update()
+                )
+            ).scalars()
+            if doc_id not in set(locked):
+                return []
+            selected = or_(selected, newer_unfinished)
         statement = (
             update(Document)
-            .where(in_range, or_(Document.id == doc_id, older_superseded))
+            .where(in_range, selected)
             .values(status=DocStatus.DELETING.value)
             .returning(
                 Document.id,
@@ -545,7 +574,9 @@ class DocumentRepository(BaseRepository[Document]):
         )
         rows = (await self._session.execute(statement)).all()
         await self._session.flush()
-        return sorted((DeletionTarget(*row) for row in rows), key=lambda t: t.version)
+        return sorted(
+            (DeletionTarget(*row) for row in rows), key=lambda t: (t.id == doc_id, t.version)
+        )
 
     async def delete_deleting(
         self, scope: Scope, *, doc_scope: DocScope, doc_id: uuid.UUID

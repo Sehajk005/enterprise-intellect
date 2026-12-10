@@ -189,15 +189,20 @@ def get_admin_document_service(
 AdminDocumentServiceDep = Annotated[AdminDocumentService, Depends(get_admin_document_service)]
 
 
+def get_chat_repository(session: DbSession) -> ChatRepository:
+    return ChatRepository(session)
+
+
 def get_ingestion_service(
     documents: Annotated[DocumentRepository, Depends(get_document_repository)],
     storage: Annotated[FileStorage, Depends(get_file_storage_dep)],
     jobs: JobRunnerDep,
     settings: Annotated[Settings, Depends(get_settings)],
     audit: Annotated[AuditLogRepository, Depends(get_audit_log_repository)],
+    chats: Annotated[ChatRepository, Depends(get_chat_repository)],
 ) -> IngestionService:
     return IngestionService(
-        documents, storage, jobs, settings, ingest_job=ingest_document, audit=audit
+        documents, storage, jobs, settings, ingest_job=ingest_document, audit=audit, chats=chats
     )
 
 
@@ -247,10 +252,6 @@ def get_document_deletion_service(
 DocumentDeletionServiceDep = Annotated[
     DocumentDeletionService, Depends(get_document_deletion_service)
 ]
-
-
-def get_chat_repository(session: DbSession) -> ChatRepository:
-    return ChatRepository(session)
 
 
 def get_message_repository(session: DbSession) -> MessageRepository:
