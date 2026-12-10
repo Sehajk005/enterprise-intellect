@@ -117,3 +117,49 @@ export interface AdminDocumentFilters {
   status?: DocumentStatus;
   page: number;
 }
+
+export type ChatMode = "kb" | "upload";
+
+/** Mirrors backend/app/schemas/chats.py ChatSummaryOut. */
+export interface ChatSummary {
+  id: string;
+  mode: ChatMode;
+  title: string;
+  document_id: string | null;
+  document_status: string | null;
+  updated_at: string; // ISO 8601
+}
+
+/** Mirrors backend/app/schemas/common.py Citation. */
+export interface Citation {
+  document_id: string;
+  filename: string;
+  page: number | null;
+  section: string | null;
+  chunk_index: number;
+  score: number;
+}
+
+export type MessageStatus = "complete" | "not_found" | "error";
+
+/** Mirrors backend/app/schemas/chats.py MessageOut. */
+export interface MessageOut {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  status: MessageStatus;
+  citations: Citation[];
+  created_at: string;
+}
+
+/** Mirrors backend/app/schemas/chats.py ChatDetailOut. */
+export interface ChatDetail extends ChatSummary {
+  messages: MessageOut[];
+}
+
+/** One parsed SSE event of POST /chats/{id}/messages (Backend Schema §7). */
+export type ChatStreamEvent =
+  | { type: "meta"; message_id: string; rewritten_query: string | null }
+  | { type: "token"; text: string }
+  | { type: "done"; message: MessageOut }
+  | { type: "error"; code: string; message: string };

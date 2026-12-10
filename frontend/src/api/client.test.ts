@@ -450,3 +450,56 @@ describe("api client", () => {
     ]);
   });
 });
+
+describe("api client stream()", () => {
+  const sseOk = () =>
+    new Response("event: done\ndata: {}\n\n", {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    });
+
+  it("NFR-3.3-02 stream() POSTs with Authorization and returns the unread body", async () => {
+    const s = setup(() => sseOk());
+    const res = await s.client.stream("/chats/c1/messages", {
+      method: "POST",
+      json: { content: "hi" },
+    });
+    expect(s.calls[0].init.method).toBe("POST");
+    expect(s.calls[0].headers.get("Authorization")).toBe("Bearer old");
+    expect(s.calls[0].headers.get("Content-Type")).toBe("application/json");
+    expect(s.calls[0].init.body).toBe('{"content":"hi"}');
+    expect(res.bodyUsed).toBe(false);
+  });
+
+  it("stream() refreshes once on 401 and retries with the new token", async () => {
+    let n = 0;
+    const s = setup((url) => {
+      if (url === "/api/v1/auth/refresh") return refreshOk("new");
+      n += 1;
+      return n === 1 ? unauthorized() : sseOk();
+    });
+    const res = await s.client.stream("/chats/c1/messages", {
+      method: "POST",
+      json: { content: "hi" },
+    });
+    expect(s.refreshCalls()).toHaveLength(1);
+    const msgCalls = s.calls.filter((c) => c.url.endsWith("/messages"));
+    expect(msgCalls).toHaveLength(2);
+    expect(msgCalls[1].headers.get("Authorization")).toBe("Bearer new");
+    expect(msgCalls[1].init.body).toBe('{"content":"hi"}');
+    expect(res.status).toBe(200);
+    expect(res.bodyUsed).toBe(false);
+  });
+
+  it("stream() throws the TRD 9 ApiError on a non-ok response", async () => {
+    const msg = "This chat doesn't exist or you don't have access.";
+    const s = setup(() => json(404, errBody("not_found", msg)));
+    const err = await s.client
+      .stream("/chats/c1/messages", { method: "POST", json: { content: "x" } })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+    expect((err as ApiError).code).toBe("not_found");
+    expect((err as ApiError).message).toBe(msg);
+  });
+});
