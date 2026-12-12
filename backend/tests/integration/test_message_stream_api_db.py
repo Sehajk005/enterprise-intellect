@@ -57,7 +57,7 @@ A_ANSWER = "Employees get 14 days of casual leave [HR_Leave_Policy_v2.pdf p.2]."
 C_ANSWER = "Contractors get 6 days of casual leave per year, unpaid [HR_Leave_Policy_v2.pdf p.2]."
 UPSTREAM_MESSAGE = "The assistant is temporarily unavailable, please try again."
 CHAT_404_MESSAGE = "This chat doesn't exist or you don't have access."
-UPLOAD_MESSAGE = "Chatting with an uploaded document isn't available yet."
+NOT_READY_MESSAGE = "Your document is still being prepared. Try again when it's ready."
 VALIDATION_MSG = "Some fields are missing or invalid."
 MESSAGE_KEYS = {"id", "role", "content", "status", "citations", "created_at"}
 CITATION_KEYS = {"document_id", "filename", "page", "section", "chunk_index", "score"}
@@ -532,7 +532,7 @@ async def test_upload_chat_is_json_409(env: Env) -> None:
         mime_type="text/plain",
         size_bytes=10,
         content_hash=uuid.uuid4().hex + uuid.uuid4().hex,
-        status="ready",
+        status="processing",
         namespace=f"org_{env.users['a'].organization_id}_user_{env.users['a'].id}",
         raw_path="raw",
         text_path="text",
@@ -545,7 +545,7 @@ async def test_upload_chat_is_json_409(env: Env) -> None:
     reply = await env.post(chat_id)
     assert reply.status == 409 and reply.content_type.startswith("application/json")
     err = reply.error()
-    assert (err["code"], err["message"]) == ("conflict", UPLOAD_MESSAGE)
+    assert (err["code"], err["message"]) == ("document_not_ready", NOT_READY_MESSAGE)
     assert await env.count(Message) == 0
     assert env.snapshot() == calls_before
 

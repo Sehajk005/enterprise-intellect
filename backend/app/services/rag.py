@@ -1,4 +1,4 @@
-"""Answer orchestration (FR-3.2-08, FR-3.2-09): one Company Knowledge turn, end to end.
+"""Answer orchestration (FR-3.2-08, FR-3.2-09): one chat turn (Company Knowledge or document chat).
 
 ``answer`` checks the chat, then returns the turn as a stream of events: rewrite, retrieve, gate,
 ``answer-v1`` prompt, model stream, citations, persist. Nothing here commits: the caller owns the
@@ -13,9 +13,10 @@ from dataclasses import dataclass
 from typing import Final, Self
 
 from app.core.config import Settings
-from app.core.errors import ChatNotFoundError, ConflictError, DocumentDeletedError
+from app.core.errors import ChatNotFoundError, DocumentDeletedError, DocumentNotReadyError
 from app.core.logging import get_request_id
 from app.core.scope import Scope
+from app.models.chat import Chat
 from app.models.enums import ChatMode, DocStatus, MessageRole, MessageStatus
 from app.models.message import Message
 from app.prompts import answer_v1
@@ -33,11 +34,10 @@ from app.services.citations import cite_answer
 from app.services.history import HistoryWindow
 from app.services.query_rewrite import QueryRewriter
 from app.services.retrieval import Retriever
-from app.services.similarity_gate import KB_NOT_FOUND_REPLY, SimilarityGate
+from app.services.similarity_gate import SimilarityGate
 
 TITLE_MAX_CHARS: Final = 60
 _TITLE_MIN_CUT: Final = 40  # an earlier last space would lose too much of the question
-UPLOAD_CHAT_UNAVAILABLE_MESSAGE: Final = "Chatting with an uploaded document isn't available yet."
 
 logger = logging.getLogger("app.services.rag")
 
@@ -99,6 +99,7 @@ class RagService:
         messages: MessageRepository,
         users: UserRepository,
         usage_log: UsageLogRepository,
+        documents: DocumentRepository,
         history: HistoryWindow,
         rewriter: QueryRewriter,
         retriever: Retriever,
@@ -109,6 +110,7 @@ class RagService:
         self._messages = messages
         self._users = users
         self._usage_log = usage_log
+        self._documents = documents
         self._history = history
         self._rewriter = rewriter
         self._retriever = retriever
@@ -134,6 +136,7 @@ class RagService:
             messages=messages,
             users=users,
             usage_log=usage_log,
+            documents=documents,
             history=HistoryWindow.from_settings(settings, messages),
             rewriter=QueryRewriter.from_settings(settings, llm),
             retriever=Retriever.from_settings(settings, embeddings, vectors, documents),
@@ -150,12 +153,25 @@ class RagService:
         if row is None:
             raise ChatNotFoundError()
         chat = row.chat
+        doc_id: uuid.UUID | None = None
         if chat.mode == ChatMode.UPLOAD:
-            if chat.document_id is None or row.document_status == DocStatus.DELETING.value:
-                raise DocumentDeletedError()
-            raise ConflictError(UPLOAD_CHAT_UNAVAILABLE_MESSAGE)
+            doc_id = await self._ready_document_id(scope, chat)
         rid = request_id or get_request_id()  # captured now, inside the request context
-        return self._run(scope, chat.id, chat.title, question, rid)
+        return self._run(scope, chat.id, chat.title, question, rid, doc_id=doc_id)
+
+    async def _ready_document_id(self, scope: Scope, chat: Chat) -> uuid.UUID:
+        """The chat's own ``ready`` personal document. The owner is checked before the status,
+        so nothing about another user's document leaks. The id comes from the chat row only."""
+        if chat.document_id is None:
+            raise DocumentDeletedError()
+        doc = await self._documents.get_personal(scope, chat.document_id)
+        if doc is None:
+            raise ChatNotFoundError()
+        if doc.status == DocStatus.DELETING.value:
+            raise DocumentDeletedError()
+        if doc.status != DocStatus.READY.value:
+            raise DocumentNotReadyError()
+        return doc.id
 
     async def record_interrupted_answer(
         self,
@@ -192,6 +208,8 @@ class RagService:
         title: str,
         question: str,
         request_id: str | None,
+        *,
+        doc_id: uuid.UUID | None,
     ) -> AsyncIterator[AnswerEvent]:
         usage = self._usage_log.recorder(scope, request_id=request_id)
         user_message = await self._messages.insert(
@@ -201,8 +219,8 @@ class RagService:
             raise ChatNotFoundError()
         history = await self._history.load(scope, chat_id, exclude_message_id=user_message.id)
         rewrite = await self._rewriter.rewrite(question, history, usage=usage)
-        matches = await self._retriever.retrieve(scope, rewrite.query, usage=usage)
-        decision = await self._gate.check(scope, matches)
+        matches = await self._retriever.retrieve(scope, rewrite.query, usage=usage, doc_id=doc_id)
+        decision = await self._gate.check(scope, matches, doc_id=doc_id)
 
         message_id = uuid.uuid4()
         citations: Sequence[Citation] = ()
@@ -219,7 +237,7 @@ class RagService:
                 chunks=decision.matches,
                 history=history,
                 max_history=self._max_history,
-                not_found_text=KB_NOT_FOUND_REPLY,
+                not_found_text=decision.not_found_text,
             )
             prompt_version = prompt.version
             yield AnswerStarted(message_id, rewrite.rewritten_query, decision.top_score)
@@ -235,9 +253,9 @@ class RagService:
                 if aclose is not None:
                     await aclose()  # generation stops when the turn is closed (FR-3.3-05)
             reply = "".join(parts)
-            content, status = KB_NOT_FOUND_REPLY, MessageStatus.NOT_FOUND
+            content, status = decision.not_found_text, MessageStatus.NOT_FOUND
             if reply.strip():
-                cited = cite_answer(reply, decision.matches, not_found_text=KB_NOT_FOUND_REPLY)
+                cited = cite_answer(reply, decision.matches, not_found_text=decision.not_found_text)
                 if cited.status is MessageStatus.COMPLETE:
                     content, status, citations = reply, cited.status, cited.citations
 

@@ -213,6 +213,16 @@ class DocumentRepository(BaseRepository[Document]):
         )
         return set((await self._session.scalars(statement)).all())
 
+    async def get_personal(self, scope: Scope, doc_id: uuid.UUID) -> Document | None:
+        """The caller's own personal document with this id, in any status. None when it is
+        missing, another user's, another organization's or a KB document. Read-only, no lock,
+        never commits."""
+        self._require_scope(scope)
+        statement = select(Document).where(
+            self._group_range(scope, DocScope.PERSONAL), Document.id == doc_id
+        )
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def has_ready(self, scope: Scope, *, doc_scope: DocScope) -> bool:
         """Whether the caller's range (organization, doc scope and, for personal, the caller as
         owner) holds at least one ``ready`` document. Read-only, never commits."""

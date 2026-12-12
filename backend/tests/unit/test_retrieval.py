@@ -399,8 +399,10 @@ async def test_never_logs_query_or_chunk_text_NFR_3_2_03(caplog: pytest.LogCaptu
 # 15
 def test_retrieve_takes_no_namespace_or_document_parameter_NFR_3_2_01() -> None:
     params = inspect.signature(Retriever.retrieve).parameters
-    assert list(params) == ["self", "scope", "query", "usage"]
+    # Spec 4.2.1 adds the keyword-only ``doc_id`` (the chat row's document); never a namespace.
+    assert list(params) == ["self", "scope", "query", "usage", "doc_id"]
     assert params["usage"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert params["doc_id"].kind is inspect.Parameter.KEYWORD_ONLY
 
 
 # 16

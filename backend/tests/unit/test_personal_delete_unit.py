@@ -14,9 +14,10 @@ from app.core.errors import (
 )
 from app.core.scope import Scope
 from app.models.chat import Chat
+from app.models.document import Document
 from app.models.enums import UserRole
 from app.repositories.chats import ChatSummaryRow
-from app.services.rag import UPLOAD_CHAT_UNAVAILABLE_MESSAGE, RagService
+from app.services.rag import RagService
 
 NOW = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 SCOPE = Scope(uuid.uuid4(), uuid.uuid4(), UserRole.USER)
@@ -58,12 +59,23 @@ class _Forbidden:
         return boom
 
 
-def _service(chats: _StubChats) -> RagService:
+class _StubDocuments:
+    """``get_personal`` returns the configured document (spec 4.2.1 replaced the placeholder)."""
+
+    def __init__(self, status: str | None = None) -> None:
+        self.status = status
+
+    async def get_personal(self, scope: Scope, doc_id: uuid.UUID) -> Document | None:
+        return None if self.status is None else Document(id=doc_id, status=self.status)
+
+
+def _service(chats: _StubChats, documents: _StubDocuments | None = None) -> RagService:
     return RagService(
         chats=cast(Any, chats),
         messages=cast(Any, _Forbidden()),
         users=cast(Any, _Forbidden()),
         usage_log=cast(Any, _Forbidden()),
+        documents=cast(Any, documents or _StubDocuments()),
         history=cast(Any, _Forbidden()),
         rewriter=cast(Any, _Forbidden()),
         retriever=cast(Any, _Forbidden()),
@@ -87,18 +99,23 @@ async def test_ac_4_1_03_upload_chat_without_document_refuses_message() -> None:
 
 
 async def test_upload_chat_with_deleting_document_refuses_message() -> None:
-    chats = _StubChats(ChatSummaryRow(_chat(uuid.uuid4()), "deleting"))
+    chats = _StubChats(ChatSummaryRow(_chat(uuid.uuid4()), None))
     with pytest.raises(DocumentDeletedError):
-        await _service(chats).answer(SCOPE, chats.row.chat.id, "Q")  # type: ignore[union-attr]
+        await _service(chats, _StubDocuments("deleting")).answer(
+            SCOPE,
+            chats.row.chat.id,  # type: ignore[union-attr]
+            "Q",
+        )
 
 
-async def test_upload_chat_with_live_document_keeps_placeholder_409() -> None:
+async def test_upload_chat_with_ready_document_passes_the_precheck() -> None:
     chats = _StubChats(ChatSummaryRow(_chat(uuid.uuid4()), "ready"))
-    with pytest.raises(ConflictError) as info:
-        await _service(chats).answer(SCOPE, chats.row.chat.id, "Q")  # type: ignore[union-attr]
-    assert not isinstance(info.value, DocumentDeletedError)
-    assert info.value.code == "conflict"
-    assert info.value.message == UPLOAD_CHAT_UNAVAILABLE_MESSAGE
+    stream = await _service(chats, _StubDocuments("ready")).answer(
+        SCOPE,
+        chats.row.chat.id,  # type: ignore[union-attr]
+        "Q",
+    )
+    assert hasattr(stream, "__aiter__")  # lazy: nothing ran
 
 
 async def test_missing_or_foreign_chat_404_before_document_check() -> None:

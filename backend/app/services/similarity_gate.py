@@ -1,11 +1,12 @@
 """Similarity gate (FR-3.2-04): decides in code, from scores only, whether the model is called.
 
-``check`` never calls the model. ``open_stream`` is the Section 1 answer call and refuses a closed
-decision before the provider is touched. Errors propagate: an outage must never look like "not
-found". Never logs the query, chunk text, filenames, sections or the prompt.
+``check`` never calls the model. ``open_stream`` is the answer call for both sections and refuses a
+closed decision before the provider is touched. Errors propagate: an outage must never look like
+"not found". Never logs the query, chunk text, filenames, sections or the prompt.
 """
 
 import logging
+import uuid
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, Self
@@ -20,6 +21,7 @@ from app.repositories.documents import DocumentRepository
 from app.repositories.vectors import VectorMatch
 
 KB_NOT_FOUND_REPLY: Final = "I couldn't find this in the company documents."
+UPLOAD_NOT_FOUND_REPLY: Final = "I couldn't find this in the uploaded document."
 KB_EMPTY_REPLY: Final = "The company knowledge base is empty. Ask your admin to add documents."
 
 logger = logging.getLogger("app.services.similarity_gate")
@@ -37,6 +39,8 @@ class GateDecision:
     outcome: GateOutcome
     top_score: float | None  # best match score, unrounded; None when there were no matches
     matches: tuple[VectorMatch, ...]  # chunks allowed to reach the model; () whenever closed
+    # The section's fixed reply: used for the gate reply, the prompt and the citation check.
+    not_found_text: str = KB_NOT_FOUND_REPLY
 
     @property
     def is_open(self) -> bool:
@@ -46,7 +50,7 @@ class GateDecision:
     def reply(self) -> str | None:
         if self.is_open:
             return None
-        return KB_EMPTY_REPLY if self.outcome == "kb_empty" else KB_NOT_FOUND_REPLY
+        return KB_EMPTY_REPLY if self.outcome == "kb_empty" else self.not_found_text
 
     @property
     def status(self) -> MessageStatus | None:
@@ -70,8 +74,10 @@ class SimilarityGate:
     ) -> Self:
         return cls(llm, documents, threshold=settings.similarity_threshold)
 
-    async def check(self, scope: Scope, matches: Sequence[VectorMatch]) -> GateDecision:
-        decision = await self._decide(scope, matches)
+    async def check(
+        self, scope: Scope, matches: Sequence[VectorMatch], *, doc_id: uuid.UUID | None = None
+    ) -> GateDecision:
+        decision = await self._decide(scope, matches, doc_id=doc_id)
         logger.info(
             "similarity gate",
             extra={
@@ -83,15 +89,20 @@ class SimilarityGate:
         )
         return decision
 
-    async def _decide(self, scope: Scope, matches: Sequence[VectorMatch]) -> GateDecision:
+    async def _decide(
+        self, scope: Scope, matches: Sequence[VectorMatch], *, doc_id: uuid.UUID | None
+    ) -> GateDecision:
+        text = KB_NOT_FOUND_REPLY if doc_id is None else UPLOAD_NOT_FOUND_REPLY
         if not matches:
+            if doc_id is not None:  # a document chat never asks about the company KB
+                return GateDecision("no_matches", None, (), text)
             # Only here: a kept match already proves the KB has a ready document.
             ready = await self._documents.has_ready(scope, doc_scope=DocScope.KB)
-            return GateDecision("no_matches" if ready else "kb_empty", None, ())
+            return GateDecision("no_matches" if ready else "kb_empty", None, (), text)
         top = max(m.score for m in matches)
         if top >= self._threshold:
-            return GateDecision("open", top, tuple(matches))
-        return GateDecision("below_threshold", top, ())
+            return GateDecision("open", top, tuple(matches), text)
+        return GateDecision("below_threshold", top, (), text)
 
     def open_stream(
         self, decision: GateDecision, prompt: RenderedPrompt, *, usage: UsageRecorder
