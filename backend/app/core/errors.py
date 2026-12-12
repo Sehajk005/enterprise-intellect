@@ -130,6 +130,14 @@ class DocumentDeletedError(ConflictError):
     default_message = DOCUMENT_DELETED_MESSAGE
 
 
+DOCUMENT_NOT_READY_MESSAGE = "Your document is still being prepared. Try again when it's ready."
+
+
+class DocumentNotReadyError(ConflictError):
+    default_code = "document_not_ready"
+    default_message = DOCUMENT_NOT_READY_MESSAGE
+
+
 class DuplicateNameError(ConflictError):
     default_code = "duplicate_name"
     default_message = "A file with this name already exists."

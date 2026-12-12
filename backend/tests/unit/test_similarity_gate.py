@@ -300,7 +300,9 @@ async def test_chunks_pass_through_unchanged_as_data() -> None:
 def test_gate_never_sees_the_question_or_a_namespace_NFR_3_2_01_NFR_3_2_04() -> None:
     check = inspect.signature(SimilarityGate.check).parameters
     open_stream = inspect.signature(SimilarityGate.open_stream).parameters
-    assert list(check) == ["self", "scope", "matches"]
+    # Spec 4.2.1 adds the keyword-only ``doc_id`` (document chats); never a question or namespace.
+    assert list(check) == ["self", "scope", "matches", "doc_id"]
+    assert check["doc_id"].kind is inspect.Parameter.KEYWORD_ONLY
     assert list(open_stream) == ["self", "decision", "prompt", "usage"]
     assert open_stream["usage"].kind is inspect.Parameter.KEYWORD_ONLY
 
