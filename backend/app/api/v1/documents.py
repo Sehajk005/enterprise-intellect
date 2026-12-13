@@ -6,9 +6,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Response, UploadFile
 
 from app.core.config import Settings, get_settings
-from app.core.deps import CurrentUserDep, DocumentDeletionServiceDep, IngestionServiceDep
+from app.core.deps import (
+    CurrentUserDep,
+    DocumentDeletionServiceDep,
+    IngestionServiceDep,
+    SummaryServiceDep,
+)
 from app.models.enums import DocScope
-from app.schemas.documents import DocumentOut, OnConflict
+from app.schemas.documents import DocumentOut, GenerateIn, KeyPointsOut, OnConflict, SummaryOut
 from app.services.ingestion import UploadRequest
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -42,3 +47,27 @@ async def delete_personal_document(
 ) -> Response:
     await service.delete(current.scope, DocScope.PERSONAL, doc_id)
     return Response(status_code=204)
+
+
+@router.post("/{doc_id}/summary", response_model=SummaryOut)
+async def generate_summary(
+    doc_id: uuid.UUID,
+    current: CurrentUserDep,
+    service: SummaryServiceDep,
+    body: GenerateIn | None = None,
+) -> SummaryOut:
+    return await service.summarize(
+        current.scope, doc_id, regenerate=body is not None and body.regenerate
+    )
+
+
+@router.post("/{doc_id}/key-points", response_model=KeyPointsOut)
+async def generate_key_points(
+    doc_id: uuid.UUID,
+    current: CurrentUserDep,
+    service: SummaryServiceDep,
+    body: GenerateIn | None = None,
+) -> KeyPointsOut:
+    return await service.key_points(
+        current.scope, doc_id, regenerate=body is not None and body.regenerate
+    )

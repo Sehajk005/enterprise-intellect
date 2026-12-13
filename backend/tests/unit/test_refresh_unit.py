@@ -64,7 +64,12 @@ def test_session_ended_error_shape() -> None:
     assert err.commit_on_error is False
 
 
-_COMMITTING = {"RefreshTokenReusedError", "PasskeyRejectedError", "AdminLockedError"}
+_COMMITTING = {
+    "RefreshTokenReusedError",
+    "PasskeyRejectedError",
+    "AdminLockedError",
+    "GenerationFailedError",
+}
 
 
 def test_only_reused_error_commits_on_error() -> None:

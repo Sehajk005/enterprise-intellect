@@ -178,6 +178,27 @@ class UnreadableDocumentError(UnprocessableError):
     default_message = UNREADABLE_DOCUMENT_MESSAGE
 
 
+DOCUMENT_TOO_LONG_MESSAGE = (
+    "This document is too long to summarize in this version. You can still ask questions about it."
+)
+
+
+class DocumentTooLongError(UnprocessableError):
+    default_code = "document_too_long"
+    default_message = DOCUMENT_TOO_LONG_MESSAGE
+
+
+SUMMARY_GENERATION_FAILED_MESSAGE = "Couldn't generate a summary, please try again."
+KEY_POINTS_GENERATION_FAILED_MESSAGE = "Couldn't generate key points, please try again."
+
+
+class GenerationFailedError(AppError):
+    status_code = 502
+    default_code = "generation_failed"
+    default_message = SUMMARY_GENERATION_FAILED_MESSAGE
+    commit_on_error = True  # the usage_log row of the failed call persists; nothing is cached
+
+
 class UpstreamUnavailableError(AppError):
     status_code = 503
     default_code = "upstream_unavailable"

@@ -223,6 +223,43 @@ class DocumentRepository(BaseRepository[Document]):
         )
         return (await self._session.execute(statement)).scalar_one_or_none()
 
+    async def save_summary(
+        self, scope: Scope, doc_id: uuid.UUID, *, summary: str, prompt_version: str
+    ) -> bool:
+        """Store the summary and its prompt version on the caller's own ``ready`` personal
+        document. False when it did not apply (see ``_update_own_ready``). Never commits."""
+        return await self._update_own_ready(
+            scope, doc_id, summary=summary, summary_prompt_version=prompt_version
+        )
+
+    async def save_key_points(
+        self, scope: Scope, doc_id: uuid.UUID, *, key_points: dict[str, Any], prompt_version: str
+    ) -> bool:
+        """Store the key points (Backend Schema section 5 shape) and their prompt version on the
+        caller's own ``ready`` personal document. False when it did not apply (see
+        ``_update_own_ready``). Never commits."""
+        return await self._update_own_ready(
+            scope, doc_id, key_points=key_points, key_points_prompt_version=prompt_version
+        )
+
+    async def _update_own_ready(self, scope: Scope, doc_id: uuid.UUID, **values: Any) -> bool:
+        """One conditional UPDATE on the caller's own ``ready`` personal document. False when it
+        did not apply (missing, another owner or organization, KB, or no longer ``ready``)."""
+        self._require_scope(scope)
+        statement = (
+            update(Document)
+            .where(
+                self._group_range(scope, DocScope.PERSONAL),
+                Document.id == doc_id,
+                Document.status == DocStatus.READY.value,
+            )
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        result = cast("CursorResult[Any]", await self._session.execute(statement))
+        await self._session.flush()
+        return result.rowcount > 0
+
     async def has_ready(self, scope: Scope, *, doc_scope: DocScope) -> bool:
         """Whether the caller's range (organization, doc scope and, for personal, the caller as
         owner) holds at least one ``ready`` document. Read-only, never commits."""
