@@ -48,7 +48,7 @@ Available today:
 - Grounded answer engine: follow-up questions are rewritten using a token-budgeted history window, relevant chunks are retrieved from the organisation's vector namespace, a similarity gate returns a fixed "not found" reply when nothing is relevant, and answers are generated from versioned prompts with citations resolved to source documents and pages.
 - Streamed chat answers: `POST /api/v1/chats/{id}/messages` takes a question and replies as a server-sent event stream (answer started, text tokens, then a final event with citations, or an error event). Ownership and conflict problems return plain JSON errors before any stream starts, and a client disconnect ends the turn cleanly.
 - Knowledge chat screen: a chat history sidebar grouped by date with new, rename and delete, a composer, live streamed answers rendered as sanitised Markdown, citation lists linking answers to source documents and pages, retry for failed answers, and automatic chat titles from the first question.
-- Personal documents for signed-in members: upload (`POST /api/v1/documents`, processed in the background with the same validation, duplicate and rename handling as the knowledge base) and delete (`DELETE /api/v1/documents/{id}`). Personal documents are private to their owner and kept in a separate vector namespace.
+- Personal documents for signed-in members: upload (`POST /api/v1/documents`, processed in the background with the same validation, duplicate and rename handling as the knowledge base) retry of a failed document (`POST /api/v1/documents/{id}/retry`) and delete (`DELETE /api/v1/documents/{id}`). Personal documents are private to their owner and kept in a separate vector namespace.
 - Single-document answers: the answer engine can be scoped to one personal document, answering only from that document with its own "not found" reply, and returns a clear conflict error while the document is still being prepared.
 - Document summaries and key points: `POST /api/v1/documents/{id}/summary` and `POST /api/v1/documents/{id}/key-points` generate a summary or a list of key points for a document in one model call over its full text. Results are cached with the prompt version and reused until regenerated (send `regenerate` to force a fresh one).
 - LLM provider for Gemini with streaming, timeouts and retries, behind an interface and selected by configuration.
@@ -251,7 +251,7 @@ docker-compose.yml local stack
 - [x] Document parsing (PDF, DOCX, text) and upload validation
 - [x] Knowledge-base document upload, retry and delete (admin)
 - [x] Admin document list with search, filters and live status
-- [x] Personal document upload and delete for members
+- [x] Personal document upload, retry and delete for members
 - [ ] Personal documents screen and document chat screens
 - [x] Embedding, vector index, storage and job-runner providers
 - [x] Structure-aware document chunking
