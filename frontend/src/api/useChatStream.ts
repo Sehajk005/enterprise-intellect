@@ -54,9 +54,9 @@ export function useChatStream(
       if (inFlight.current) return "ignored";
       inFlight.current = true;
       // The server titles the chat only when it starts the turn as "New chat".
-      const untitled =
-        queryClient.getQueryData<ChatDetail>(chatKey(chatId))?.title ===
-        NEW_CHAT_TITLE;
+      const cached = queryClient.getQueryData<ChatDetail>(chatKey(chatId));
+      const untitled = cached?.title === NEW_CHAT_TITLE;
+      const listMode = cached?.mode ?? "kb";
       const controller = new AbortController();
       controllerRef.current = controller;
       const { signal } = controller;
@@ -118,7 +118,7 @@ export function useChatStream(
             markStale();
             if (untitled) {
               void queryClient.invalidateQueries({
-                queryKey: chatsKey("kb"),
+                queryKey: chatsKey(listMode),
               });
             }
           } else {

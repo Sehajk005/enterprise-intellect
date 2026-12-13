@@ -196,7 +196,7 @@ describe("Sidebar", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("26 New chat is the first control in the knowledge sidebar and absent in My Docs", async () => {
+  it("11 New chat is the first control in Knowledge; Upload document is the first control in My Docs", async () => {
     const { user, chatRequest } = renderShell();
     await screen.findByText("No chats yet");
     screen.getByRole("link", { name: "Skip to chat" }).focus();
@@ -207,8 +207,12 @@ describe("Sidebar", () => {
     expect(first).toBe(screen.getByRole("button", { name: "New chat" }));
     await user.click(screen.getByRole("link", { name: "My Docs" }));
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull();
+    expect(nav.querySelector("a, button")).toBe(
+      screen.getByRole("button", { name: "Upload document" }),
+    );
+    await screen.findByText("No chats yet");
     expect(
       chatRequest.mock.calls.some(([p]) => String(p).includes("mode=upload")),
-    ).toBe(false);
+    ).toBe(true);
   });
 });

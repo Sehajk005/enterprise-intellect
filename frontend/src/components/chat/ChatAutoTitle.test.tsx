@@ -10,6 +10,7 @@ import type { ApiClient } from "@/api/client";
 import type { MessageOut } from "@/api/types";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { KnowledgePage } from "@/pages/KnowledgePage";
+import { DocumentsPage } from "@/pages/DocumentsPage";
 import { controlledSse, type ControlledSse } from "@/test/sse";
 
 const ME = {
@@ -327,5 +328,76 @@ describe("auto-title in the sidebar (3.4.5)", () => {
     expect(await row(html)).toBeInTheDocument();
     expect(sidebar().querySelector("img")).toBeNull();
     expect(sidebar().querySelector("script")).toBeNull();
+  });
+});
+
+describe("auto-title for document chats (4.4.1)", () => {
+  it("30 first answer in an upload chat refreshes the My Documents list", async () => {
+    const stub = (id: string, title: string) => ({
+      id,
+      mode: "upload",
+      title,
+      document_id: "d1",
+      document_status: "ready",
+      updated_at: new Date().toISOString(),
+    });
+    let uploadLists = 0;
+    let kbLists = 0;
+    let sse: ControlledSse | null = null;
+    const request = vi.fn(async (path: string) => {
+      if (path === "/chats?mode=upload") {
+        uploadLists += 1;
+        return [stub("u1", "New chat")];
+      }
+      if (path === "/chats?mode=kb") {
+        kbLists += 1;
+        return [];
+      }
+      if (path === "/chats/u1")
+        return { ...stub("u1", "New chat"), messages: [] };
+      throw new Error(`unexpected ${path}`);
+    });
+    const stream = vi.fn(async () => {
+      sse = controlledSse();
+      return sse.response;
+    });
+    const client = { request, stream } as unknown as ApiClient;
+    const adminClient = {
+      request: vi.fn(async () => undefined),
+    } as unknown as ApiClient;
+    const value: AuthContextValue = {
+      status: "authenticated",
+      user: ME,
+      startSession: vi.fn(),
+      logout: vi.fn(async () => undefined),
+    };
+    renderWithProviders(
+      <AuthContext.Provider value={value}>
+        <AdminModeProvider client={adminClient} store={createTokenStore()}>
+          <Routes>
+            <Route element={<AppLayout client={client} />}>
+              <Route
+                path="/documents/:chatId"
+                element={<DocumentsPage client={client} />}
+              />
+            </Route>
+          </Routes>
+        </AdminModeProvider>
+      </AuthContext.Provider>,
+      { route: "/documents/u1" },
+    );
+    await waitFor(() => expect(box()).toBeEnabled());
+    const before = uploadLists;
+    const user = userEvent.setup();
+    await user.click(box());
+    await user.keyboard("What is covered?{Enter}");
+    await waitFor(() => expect(sse).not.toBeNull());
+    const s = sse as unknown as ControlledSse;
+    await push(s, "meta", META);
+    await push(s, "done", {
+      message: msg({ id: "a1", role: "assistant", content: "Leave." }),
+    });
+    await waitFor(() => expect(uploadLists).toBe(before + 1));
+    expect(kbLists).toBe(0);
   });
 });
