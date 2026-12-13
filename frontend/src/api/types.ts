@@ -80,6 +80,27 @@ export interface DocumentOut {
   created_at: string;
 }
 
+export interface SummaryOut {
+  summary: string;
+  cached: boolean;
+  prompt_version: string;
+}
+export interface KeyPoint {
+  point: string;
+  page: number | null;
+  section: string | null;
+}
+export interface KeyPointsOut {
+  points: KeyPoint[];
+  cached: boolean;
+  prompt_version: string;
+}
+/** GET /documents/{id}; the cache fields are optional because retry writes a plain DocumentOut. */
+export interface DocumentDetailOut extends DocumentOut {
+  summary?: SummaryOut | null;
+  key_points?: KeyPointsOut | null;
+}
+
 export interface DocumentListOut {
   items: DocumentOut[];
   total: number;

@@ -13,7 +13,14 @@ from app.core.deps import (
     SummaryServiceDep,
 )
 from app.models.enums import DocScope
-from app.schemas.documents import DocumentOut, GenerateIn, KeyPointsOut, OnConflict, SummaryOut
+from app.schemas.documents import (
+    DocumentDetailOut,
+    DocumentOut,
+    GenerateIn,
+    KeyPointsOut,
+    OnConflict,
+    SummaryOut,
+)
 from app.services.ingestion import UploadRequest
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -41,10 +48,10 @@ async def upload_personal_document(
     )
 
 
-@router.get("/{doc_id}", response_model=DocumentOut)
+@router.get("/{doc_id}", response_model=DocumentDetailOut)
 async def get_personal_document(
     doc_id: uuid.UUID, current: CurrentUserDep, service: IngestionServiceDep
-) -> DocumentOut:
+) -> DocumentDetailOut:
     return await service.get_personal_document(current.scope, doc_id)
 
 

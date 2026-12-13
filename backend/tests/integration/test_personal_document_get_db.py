@@ -159,7 +159,8 @@ async def test_fr_4_4_02_get_own_document_after_upload(env: _Env) -> None:
     r = await env.get(env.seed.u, str(up["id"]))
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == DOC_KEYS
+    assert set(body) == DOC_KEYS | {"summary", "key_points"}
+    assert body["summary"] is None and body["key_points"] is None
     assert body["filename"] == "A.txt"
     assert body["status"] == "pending"
     assert body["scope"] == "personal"

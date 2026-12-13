@@ -38,12 +38,14 @@ from app.repositories.chats import ChatRepository
 from app.repositories.documents import DocumentRepository, VersionGroupState
 from app.schemas.audit import DocReplaceDetail, DocRetryDetail, DocUploadDetail
 from app.schemas.documents import (
+    DocumentDetailOut,
     DocumentOut,
     DuplicateAction,
     DuplicateConflict,
     KbCategory,
     OnConflict,
 )
+from app.services.summary import cached_results
 
 logger = logging.getLogger(__name__)
 
@@ -175,14 +177,18 @@ class IngestionService:
         self._ingest_job = ingest_job
         self._audit = audit
 
-    async def get_personal_document(self, scope: Scope, doc_id: uuid.UUID) -> DocumentOut:
-        """The caller's own personal document (spec 4.4.2, TRD 9). Missing, another user's or
-        organization's, KB, deleting and superseded all look the same: NotFoundError."""
+    async def get_personal_document(self, scope: Scope, doc_id: uuid.UUID) -> DocumentDetailOut:
+        """The caller's own personal document with its valid cached summary and key points
+        (specs 4.4.2, 4.4.3, TRD 9). Missing, another user's or organization's, KB, deleting
+        and superseded all look the same: NotFoundError."""
         doc = await self._documents.get_personal(scope, doc_id)
         if doc is None or doc.status not in VISIBLE_STATUSES:
             raise NotFoundError()
         chat_id = await self._upload_chat_id(scope, doc.version_group_id)
-        return _to_out(doc, chat_id=chat_id)
+        summary, key_points = cached_results(doc, max_tokens=self._settings.summary_max_tokens)
+        return DocumentDetailOut(
+            **_to_out(doc, chat_id=chat_id).model_dump(), summary=summary, key_points=key_points
+        )
 
     async def _upload_chat_id(self, scope: Scope, version_group_id: uuid.UUID) -> uuid.UUID | None:
         """Id of the caller's upload chat for a personal version group, if any."""

@@ -1,5 +1,10 @@
 import { GENERIC_ERROR_MESSAGE, isApiError } from "@/api/errors";
-import type { ChatSummary, DocumentOut, DocumentStatus } from "@/api/types";
+import type {
+  ChatSummary,
+  DocumentOut,
+  DocumentStatus,
+  KeyPoint,
+} from "@/api/types";
 import { NETWORK_NEXT_STEP_MESSAGE } from "./adminDocuments";
 import { DOCUMENT_COMPOSER_PLACEHOLDER } from "./chatMessages";
 
@@ -18,10 +23,20 @@ export const NO_TEXT_LAYER_MESSAGE =
   "This PDF has no readable text. Scanned PDFs aren't supported yet.";
 export const GENERATE_SUMMARY_LABEL = "Generate Summary";
 export const GENERATE_KEY_POINTS_LABEL = "Generate Key Points";
+export const GENERATED_FROM_DOCUMENT_MESSAGE =
+  "Generated from this document only";
+export const REGENERATE_LABEL = "Regenerate";
+export const SUMMARISING_LABEL = "Summarising…";
+export const SUMMARY_TAB_LABEL = "Summary";
+export const KEY_POINTS_TAB_LABEL = "Key points";
+export const RESULTS_LABEL = "Results";
 export const RETRY_DOCUMENT_LABEL = "Retry";
 export const DELETE_DOCUMENT_LABEL = "Delete";
 export const DOCUMENT_PANEL_LABEL = "Document";
 export const LOADING_DOCUMENT_MESSAGE = "Loading document…";
+export const DOCUMENT_DELETED_MESSAGE = "Document deleted";
+export const DELETE_DOCUMENT_MENU_LABEL = "Delete document";
+export const DOCUMENT_ACTIONS_LABEL = "Document actions";
 
 export type ChatDocumentStatus = DocumentStatus | "deleted";
 
@@ -30,7 +45,7 @@ export const CHAT_STATUS_LABELS: Record<ChatDocumentStatus, string> = {
   processing: "Processing",
   ready: "Ready",
   failed: "Failed",
-  deleted: "Document deleted",
+  deleted: DOCUMENT_DELETED_MESSAGE,
 };
 
 const KNOWN: readonly string[] = ["pending", "processing", "ready", "failed"];
@@ -94,7 +109,13 @@ export function documentInputLock(
   if (status === "ready") return null;
   if (status === null || isInProgress(status))
     return PREPARING_DOCUMENT_MESSAGE;
+  if (status === "deleted") return DOCUMENT_DELETED_MESSAGE;
   return DOCUMENT_COMPOSER_PLACEHOLDER;
+}
+
+/** The panel menu offers Delete for ready and failed documents only (App Flows §7). */
+export function canDeleteFromMenu(status: DocumentStatus): boolean {
+  return status === "ready" || status === "failed";
 }
 
 export interface FailureView {
@@ -132,4 +153,25 @@ export function truncateMiddle(name: string, max = 36): string {
   const tail = name.slice(name.length - (extLen > 0 ? extLen + 5 : 8));
   const head = name.slice(0, max - 1 - tail.length);
   return `${head}…${tail}`;
+}
+
+/** The chip text for a key point: "p. N", the section, both, or null when neither is known. */
+export function keyPointRefLabel(p: KeyPoint): string | null {
+  const section = p.section?.trim() ?? "";
+  const parts = [
+    ...(p.page !== null ? [`p. ${p.page}`] : []),
+    ...(section !== "" ? [section] : []),
+  ];
+  return parts.length === 0 ? null : parts.join(" · ");
+}
+
+/** How a failed generate call is shown: too long is a neutral note, everything else an error. */
+export function generationErrorView(err: unknown): {
+  text: string;
+  tone: "note" | "error";
+} {
+  if (isApiError(err) && err.code === "document_too_long") {
+    return { text: err.message, tone: "note" };
+  }
+  return { text: uploadErrorMessage(err), tone: "error" };
 }

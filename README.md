@@ -4,7 +4,7 @@
 
 A multi-user assistant that answers questions over your company documents, with every answer grounded in and cited to the source material.
 
-Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell, admin document ingestion, chat history management, a streamed chat answer endpoint and the knowledge chat screens are in place.
+Organisations upload documents, members ask questions in chat, and answers come back only when the retrieved passages support them. Each organisation and user is isolated from the others by design. The project is under active development: authentication, admin sessions, the web app shell, admin document ingestion, chat history management, streamed cited answers, personal documents and the knowledge and document chat screens are in place.
 
 [![CI](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml/badge.svg)](https://github.com/Sehajk005/enterprise-intellect/actions/workflows/ci.yml)
 <!-- /auto:header -->
@@ -51,6 +51,7 @@ Available today:
 - Personal documents for signed-in members: upload (`POST /api/v1/documents`, processed in the background with the same validation, duplicate and rename handling as the knowledge base) retry of a failed document (`POST /api/v1/documents/{id}/retry`) and delete (`DELETE /api/v1/documents/{id}`). Personal documents are private to their owner and kept in a separate vector namespace.
 - Single-document answers: the answer engine can be scoped to one personal document, answering only from that document with its own "not found" reply, and returns a clear conflict error while the document is still being prepared.
 - Document summaries and key points: `POST /api/v1/documents/{id}/summary` and `POST /api/v1/documents/{id}/key-points` generate a summary or a list of key points for a document in one model call over its full text. Results are cached with the prompt version and reused until regenerated (send `regenerate` to force a fresh one).
+- Documents screen: members upload personal documents by button or drag and drop with duplicate and rename handling, see live processing status, retry or delete documents, open one to chat with it, and generate its summary and key points (`GET /api/v1/documents/{id}` returns a document with its cached results). Document chats have their own history sidebar.
 - LLM provider for Gemini with streaming, timeouts and retries, behind an interface and selected by configuration.
 - A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
@@ -252,7 +253,7 @@ docker-compose.yml local stack
 - [x] Knowledge-base document upload, retry and delete (admin)
 - [x] Admin document list with search, filters and live status
 - [x] Personal document upload, retry and delete for members
-- [ ] Personal documents screen and document chat screens
+- [x] Personal documents screen and document chat screens
 - [x] Embedding, vector index, storage and job-runner providers
 - [x] Structure-aware document chunking
 - [x] Document ingestion into the vector index
@@ -260,7 +261,7 @@ docker-compose.yml local stack
 - [x] Vector search for retrieval and grounded answer engine with citations
 - [x] Chat endpoint with streamed answers
 - [x] Chat screens
-- [x] Document summaries and key points (API)
+- [x] Document summaries and key points
 - [ ] Admin tools and usage reporting
 - [x] Evaluation question set over the sample documents
 - [ ] Evaluation runner for answer quality and tenant isolation

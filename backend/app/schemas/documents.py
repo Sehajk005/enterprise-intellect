@@ -60,6 +60,13 @@ class KeyPointsOut(BaseModel):
     prompt_version: str
 
 
+class DocumentDetailOut(DocumentOut):
+    """GET /documents/{id} (TRD 9): the document plus its valid cached results, if any."""
+
+    summary: SummaryOut | None = None  # cached=True when present
+    key_points: KeyPointsOut | None = None  # cached=True when present
+
+
 OnConflict = Literal["replace", "keep_both"]
 DuplicateAction = Literal["replace", "keep_both", "cancel"]
 

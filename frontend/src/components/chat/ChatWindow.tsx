@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FileX } from "lucide-react";
 import { Link } from "react-router";
 import { apiClient, type ApiClient } from "@/api/client";
 import { isApiError } from "@/api/errors";
@@ -13,6 +14,7 @@ import {
   LOADING_CHAT_MESSAGE,
 } from "@/lib/chatMessages";
 import { FOCUS_RING } from "@/lib/focus";
+import { ICON_PROPS } from "@/lib/icons";
 import { Composer } from "./Composer";
 import { EmptyChat } from "./EmptyChat";
 import { COLUMN } from "./layout";
@@ -25,12 +27,15 @@ export function ChatWindow({
   client = apiClient,
   mode = "kb",
   composerLock = null,
+  readOnlyNotice = null,
 }: {
   chatId: string;
   client?: ApiClient;
   mode?: ChatMode;
   /** Disables the composer and shows this text as its placeholder (spec 4.4.2). */
   composerLock?: string | null;
+  /** A visible line above the composer when the chat is read-only (spec 4.4.4). */
+  readOnlyNotice?: string | null;
 }) {
   const chat = useChat(chatId, client);
   const { turn, busy, sendError, send } = useChatStream(chatId, client);
@@ -107,6 +112,20 @@ export function ChatWindow({
         {sendError}
       </p>
     ) : null;
+  const noticeLine =
+    readOnlyNotice !== null ? (
+      <p
+        data-read-only-notice=""
+        className="mb-2 flex items-center gap-2 text-[12.5px] leading-[18px] text-fg-muted"
+      >
+        <FileX
+          {...ICON_PROPS}
+          className="size-[18px] shrink-0"
+          aria-hidden="true"
+        />
+        {readOnlyNotice}
+      </p>
+    ) : null;
   const composer = (
     <Composer
       value={draft}
@@ -165,6 +184,7 @@ export function ChatWindow({
         <div className="relative shrink-0">
           <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-linear-to-t from-background to-transparent" />
           <div className={`${COLUMN} pb-4`}>
+            {noticeLine}
             {errorLine}
             {composer}
           </div>

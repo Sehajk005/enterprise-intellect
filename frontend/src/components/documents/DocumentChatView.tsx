@@ -4,6 +4,7 @@ import { useDocument } from "@/api/useDocument";
 import { ChatWindow } from "@/components/chat/ChatWindow";
 import {
   chatDocumentStatus,
+  DOCUMENT_DELETED_MESSAGE,
   documentInputLock,
   type ChatDocumentStatus,
 } from "@/lib/myDocuments";
@@ -35,6 +36,9 @@ export function DocumentChatView({
           client={client}
           mode="upload"
           composerLock={documentInputLock(status)}
+          readOnlyNotice={
+            status === "deleted" ? DOCUMENT_DELETED_MESSAGE : null
+          }
         />
       </div>
       {chat.data !== undefined && documentId !== null && (

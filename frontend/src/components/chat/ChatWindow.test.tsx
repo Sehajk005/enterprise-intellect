@@ -868,4 +868,76 @@ describe("ChatWindow", () => {
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
     expect(t.request).not.toHaveBeenCalled();
   });
+
+  it("11 readOnlyNotice renders above the composer; Knowledge unchanged", async () => {
+    const t = setup();
+    const a = renderWithProviders(
+      <ChatWindow
+        chatId="c1"
+        client={t.client}
+        mode="upload"
+        composerLock="Document deleted"
+        readOnlyNotice="Document deleted"
+      />,
+    );
+    await screen.findByRole("heading", { name: "Leave" });
+    const notice = document.querySelector("[data-read-only-notice]");
+    expect(notice).not.toBeNull();
+    expect(notice).toHaveTextContent("Document deleted");
+    const form = box().closest("form") ?? box().parentElement;
+    expect(
+      (notice as Element).compareDocumentPosition(form as Element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(box()).toBeDisabled();
+    a.unmount();
+    renderWithProviders(<ChatWindow chatId="c1" client={t.client} />);
+    await screen.findByRole("heading", { name: "Leave" });
+    expect(document.querySelector("[data-read-only-notice]")).toBeNull();
+  });
+
+  it("12 FS-4.1/FS-4.2 error row: a 409 document_deleted send refetches the chat", async () => {
+    const sentence = "This document was deleted, so this chat is read-only.";
+    const t = setup({
+      streamImpl: () =>
+        Promise.reject(new ApiError(409, "document_deleted", sentence)),
+      get: async () => ({
+        ...detail("c1", []),
+        mode: "upload",
+        document_id: "d1",
+      }),
+    });
+    const a = renderWithProviders(
+      <ChatWindow chatId="c1" client={t.client} mode="upload" />,
+    );
+    const spy = vi.spyOn(a.queryClient, "invalidateQueries");
+    const chatGets = () =>
+      t.request.mock.calls.filter(([p]) => p === "/chats/c1").length;
+    await ask("My question");
+    expect(await screen.findByRole("alert")).toHaveTextContent(sentence);
+    expect((box() as HTMLTextAreaElement).value).toBe("My question");
+    const after = chatGets();
+    await waitFor(() => expect(chatGets()).toBeGreaterThan(1));
+    expect(after).toBeGreaterThan(0);
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["chats", "upload"] });
+    a.unmount();
+
+    const t2 = setup({
+      streamImpl: () =>
+        Promise.reject(new ApiError(409, "document_not_ready", "Not ready.")),
+      get: async () => ({
+        ...detail("c1", []),
+        mode: "upload",
+        document_id: "d1",
+      }),
+    });
+    renderWithProviders(
+      <ChatWindow chatId="c1" client={t2.client} mode="upload" />,
+    );
+    await ask("Again");
+    await screen.findByRole("alert");
+    const n = t2.request.mock.calls.length;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(t2.request.mock.calls.length).toBe(n);
+  });
 });
