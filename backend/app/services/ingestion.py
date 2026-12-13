@@ -181,12 +181,17 @@ class IngestionService:
         doc = await self._documents.get_personal(scope, doc_id)
         if doc is None or doc.status not in VISIBLE_STATUSES:
             raise NotFoundError()
-        chat = None
-        if self._chats is not None:
-            chat = await self._chats.find_upload_chat_for_group(
-                scope, version_group_id=doc.version_group_id
-            )
-        return _to_out(doc, chat_id=None if chat is None else chat.id)
+        chat_id = await self._upload_chat_id(scope, doc.version_group_id)
+        return _to_out(doc, chat_id=chat_id)
+
+    async def _upload_chat_id(self, scope: Scope, version_group_id: uuid.UUID) -> uuid.UUID | None:
+        """Id of the caller's upload chat for a personal version group, if any."""
+        if self._chats is None:
+            return None
+        chat = await self._chats.find_upload_chat_for_group(
+            scope, version_group_id=version_group_id
+        )
+        return None if chat is None else chat.id
 
     async def start_upload(
         self, scope: Scope, doc_scope: DocScope, upload: UploadRequest
@@ -293,9 +298,14 @@ class IngestionService:
                 await self._storage.delete(old_text)
             except Exception:  # noqa: BLE001 - best effort, as in start_upload
                 logger.warning("old extracted text cleanup failed", extra={"storage_key": old_text})
+        chat_id = (
+            await self._upload_chat_id(scope, reset.version_group_id)
+            if doc_scope is DocScope.PERSONAL
+            else None
+        )
         self._jobs.enqueue(self._ingest_job, reset.id)
         logger.info("retry accepted", extra={"doc_id": str(doc_id), "doc_scope": doc_scope.value})
-        return _to_out(reset)
+        return _to_out(reset, chat_id=chat_id)
 
     async def _audit_upload(
         self, scope: Scope, doc: Document, resolution: DuplicateResolution
