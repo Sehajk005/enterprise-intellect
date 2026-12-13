@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { ApiClient } from "./client";
 import {
   deletePersonalDocument,
+  generateKeyPoints,
+  generateSummary,
   getPersonalDocument,
   retryPersonalDocument,
   uploadPersonalDocument,
@@ -63,6 +65,22 @@ describe("personal document routes", () => {
     await deletePersonalDocument("d1", a.client);
     expect(a.request).toHaveBeenLastCalledWith("/documents/d1", {
       method: "DELETE",
+    });
+  });
+});
+
+describe("generation routes", () => {
+  it("3 generateSummary / generateKeyPoints call the TRD routes", async () => {
+    const a = fake();
+    await generateSummary("d 1", false, a.client);
+    expect(a.request).toHaveBeenLastCalledWith("/documents/d%201/summary", {
+      method: "POST",
+      json: { regenerate: false },
+    });
+    await generateKeyPoints("d1", true, a.client);
+    expect(a.request).toHaveBeenLastCalledWith("/documents/d1/key-points", {
+      method: "POST",
+      json: { regenerate: true },
     });
   });
 });

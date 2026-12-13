@@ -3,11 +3,15 @@ import { ApiError, GENERIC_ERROR_MESSAGE } from "@/api/errors";
 import type { ChatSummary, DocumentOut } from "@/api/types";
 import {
   CHAT_STATUS_LABELS,
+  canDeleteFromMenu,
   chatDocumentStatus,
+  DOCUMENT_DELETED_MESSAGE,
   documentChatsPollInterval,
   documentInputLock,
   documentPollInterval,
   failureView,
+  generationErrorView,
+  keyPointRefLabel,
   NO_TEXT_LAYER_MESSAGE,
   truncateMiddle,
   uploadErrorMessage,
@@ -75,14 +79,22 @@ describe("myDocuments", () => {
     expect(documentPollInterval(doc("pending"), true)).toBe(false);
   });
 
-  it("t2 documentInputLock (FR-4.4-02)", () => {
+  it("t2 documentInputLock (FR-4.4-02, FR-4.4-04)", () => {
     expect(documentInputLock("ready")).toBeNull();
     for (const s of ["pending", "processing", null] as const) {
       expect(documentInputLock(s)).toBe("Preparing your document…");
     }
-    for (const s of ["failed", "deleted"] as const) {
-      expect(documentInputLock(s)).toBe("Ask about this document…");
-    }
+    expect(documentInputLock("failed")).toBe("Ask about this document…");
+    expect(documentInputLock("deleted")).toBe("Document deleted");
+    expect(DOCUMENT_DELETED_MESSAGE).toBe("Document deleted");
+    expect(CHAT_STATUS_LABELS.deleted).toBe(DOCUMENT_DELETED_MESSAGE);
+  });
+
+  it("canDeleteFromMenu (App Flows §7)", () => {
+    expect(canDeleteFromMenu("ready")).toBe(true);
+    expect(canDeleteFromMenu("failed")).toBe(true);
+    expect(canDeleteFromMenu("pending")).toBe(false);
+    expect(canDeleteFromMenu("processing")).toBe(false);
   });
 
   it("t3 failureView (Scanned PDF / Other failure rows)", () => {
@@ -126,5 +138,51 @@ describe("myDocuments", () => {
     expect(out).toContain("…");
     expect(out.endsWith(".pdf")).toBe(true);
     expect(out.startsWith("Quarterly")).toBe(true);
+  });
+
+  it("t1 keyPointRefLabel (FR-4.4-03 page chips)", () => {
+    expect(keyPointRefLabel({ point: "a", page: 4, section: null })).toBe(
+      "p. 4",
+    );
+    expect(keyPointRefLabel({ point: "a", page: 4, section: "Leave" })).toBe(
+      "p. 4 · Leave",
+    );
+    expect(keyPointRefLabel({ point: "a", page: null, section: "Intro" })).toBe(
+      "Intro",
+    );
+    expect(keyPointRefLabel({ point: "a", page: null, section: "  " })).toBe(
+      null,
+    );
+    expect(keyPointRefLabel({ point: "a", page: null, section: null })).toBe(
+      null,
+    );
+  });
+
+  it("t2 generationErrorView (error rows Too long / Upstream down)", () => {
+    const TOO_LONG =
+      "This document is too long to summarize in this version. You can still ask questions about it.";
+    const DOWN = "The assistant is temporarily unavailable, please try again.";
+    expect(
+      generationErrorView(new ApiError(422, "document_too_long", TOO_LONG)),
+    ).toEqual({
+      text: TOO_LONG,
+      tone: "note",
+    });
+    expect(
+      generationErrorView(new ApiError(503, "upstream_unavailable", DOWN)),
+    ).toEqual({
+      text: DOWN,
+      tone: "error",
+    });
+    expect(
+      generationErrorView(new ApiError(0, "network_error", "offline")),
+    ).toEqual({
+      text: "Can't reach the server. Check your connection and try again.",
+      tone: "error",
+    });
+    expect(generationErrorView(new Error("x"))).toEqual({
+      text: GENERIC_ERROR_MESSAGE,
+      tone: "error",
+    });
   });
 });

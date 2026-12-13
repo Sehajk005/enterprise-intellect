@@ -132,6 +132,12 @@ export function useChatStream(
         if (isApiError(err)) {
           setTurn(null);
           setSendError(chatErrorMessage(err));
+          if (err.code === "document_deleted") {
+            markStale();
+            void queryClient.invalidateQueries({
+              queryKey: chatsKey(listMode),
+            });
+          }
           return "rejected";
         }
         // StreamInterruptedError or any other mid-stream failure: treated as a cut.

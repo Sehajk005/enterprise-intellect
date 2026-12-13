@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { FileText, Loader2 } from "lucide-react";
 import { apiClient, type ApiClient } from "@/api/client";
 import {
@@ -8,26 +8,22 @@ import {
 } from "@/api/useDocument";
 import { Button } from "@/components/ui/button";
 import {
+  canDeleteFromMenu,
   DELETE_DOCUMENT_LABEL,
   DOCUMENT_PANEL_LABEL,
   failureView,
-  GENERATE_KEY_POINTS_LABEL,
-  GENERATE_SUMMARY_LABEL,
   isInProgress,
   LOADING_DOCUMENT_MESSAGE,
-  PREPARING_DOCUMENT_MESSAGE,
   RETRY_DOCUMENT_LABEL,
   truncateMiddle,
   uploadErrorMessage,
 } from "@/lib/myDocuments";
 import { isApiError } from "@/api/errors";
 import { DeleteDocumentDialog } from "./DeleteDocumentDialog";
+import { DocumentPanelMenu } from "./DocumentPanelMenu";
+import { DocumentResults } from "./DocumentResults";
 import { StatusBadge } from "./StatusBadge";
-
-const ACTION =
-  "min-w-0 flex-1 h-auto min-h-9 whitespace-normal bg-surface px-3 py-2 text-sm leading-5 font-medium text-fg hover:bg-subtle disabled:opacity-40 pointer-coarse:min-h-11";
-
-const GENERATE_LABELS = [GENERATE_SUMMARY_LABEL, GENERATE_KEY_POINTS_LABEL];
+import { PANEL_ACTION } from "./styles";
 
 export function DocumentPanel({
   chatId,
@@ -41,9 +37,11 @@ export function DocumentPanel({
   const doc = useDocument(documentId, client);
   const retry = useRetryPersonalDocument(client);
   const del = useDeletePersonalDocument(client);
-  const captionId = useId();
   const retrying = useRef(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const deleted = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ filename: string } | null>(
     null,
@@ -69,7 +67,7 @@ export function DocumentPanel({
             variant="outline"
             size="lg"
             onClick={() => void doc.refetch()}
-            className={ACTION}
+            className={PANEL_ACTION}
           >
             Try again
           </Button>
@@ -90,7 +88,6 @@ export function DocumentPanel({
   }
 
   const inProgress = isInProgress(data.status);
-  const ready = data.status === "ready";
   const staleError = doc.isError && inProgress;
 
   async function onRetry() {
@@ -110,15 +107,22 @@ export function DocumentPanel({
     setDeleteError(null);
     try {
       await del.mutateAsync({ documentId, chatId });
-      setDeleteTarget(null);
     } catch (err) {
-      if (isApiError(err) && err.status === 404) {
-        setDeleteTarget(null);
+      // A 404 means it is already gone: treated as deleted.
+      if (!(isApiError(err) && err.status === 404)) {
+        setDeleteError(uploadErrorMessage(err));
         return;
       }
-      setDeleteError(uploadErrorMessage(err));
     }
+    deleted.current = true;
+    setDeleteTarget(null);
   }
+
+  const openDelete = (from: HTMLElement | null) => {
+    opener.current = from;
+    setDeleteError(null);
+    setDeleteTarget({ filename: data.filename });
+  };
 
   const view =
     data.status === "failed" ? failureView(data.error_message) : null;
@@ -139,6 +143,15 @@ export function DocumentPanel({
           >
             {truncateMiddle(data.filename)}
           </h2>
+          {canDeleteFromMenu(data.status) && (
+            <div className="ml-auto">
+              <DocumentPanelMenu
+                triggerRef={menuTrigger}
+                disabled={del.isPending}
+                onDelete={() => openDelete(menuTrigger.current)}
+              />
+            </div>
+          )}
         </div>
         <span role="status" aria-live="polite" className="mt-2 self-start">
           <StatusBadge status={data.status} />
@@ -146,29 +159,13 @@ export function DocumentPanel({
       </div>
 
       <div className="space-y-2">
-        <div className="flex gap-2">
-          {GENERATE_LABELS.map((label) => (
-            <Button
-              key={label}
-              type="button"
-              variant="outline"
-              size="lg"
-              disabled={!ready}
-              aria-describedby={inProgress ? captionId : undefined}
-              className={ACTION}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-        {inProgress && (
-          <p
-            id={captionId}
-            className="text-[12.5px] leading-[18px] text-warning"
-          >
-            {PREPARING_DOCUMENT_MESSAGE}
-          </p>
-        )}
+        <DocumentResults
+          key={documentId}
+          chatId={chatId}
+          documentId={documentId}
+          doc={data}
+          client={client}
+        />
         {staleError && (
           <div className="space-y-2">
             <p
@@ -182,7 +179,7 @@ export function DocumentPanel({
               variant="outline"
               size="lg"
               onClick={() => void doc.refetch()}
-              className={ACTION}
+              className={PANEL_ACTION}
             >
               Try again
             </Button>
@@ -214,7 +211,7 @@ export function DocumentPanel({
                 disabled={retry.isPending}
                 aria-busy={retry.isPending ? "true" : undefined}
                 onClick={() => void onRetry()}
-                className={`${ACTION} flex-none gap-2`}
+                className={`${PANEL_ACTION} flex-none gap-2`}
               >
                 {retry.isPending && (
                   <Loader2
@@ -231,11 +228,8 @@ export function DocumentPanel({
               variant="outline"
               size="lg"
               ref={deleteButton}
-              onClick={() => {
-                setDeleteError(null);
-                setDeleteTarget({ filename: data.filename });
-              }}
-              className={`${ACTION} flex-none`}
+              onClick={() => openDelete(deleteButton.current)}
+              className={`${PANEL_ACTION} flex-none`}
             >
               {DELETE_DOCUMENT_LABEL}
             </Button>
@@ -259,8 +253,13 @@ export function DocumentPanel({
         onCancel={() => setDeleteTarget(null)}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          // Cancel returns to the Delete button; after a delete the opener is gone.
-          (deleteButton.current ?? document.getElementById("main"))?.focus();
+          // Cancel returns to whatever opened the dialog; after a delete the opener is gone.
+          const target = opener.current;
+          const back =
+            !deleted.current && target !== null && target.isConnected
+              ? target
+              : null;
+          (back ?? document.getElementById("main"))?.focus();
         }}
       />
     </aside>

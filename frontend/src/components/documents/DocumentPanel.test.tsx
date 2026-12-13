@@ -62,6 +62,12 @@ function world(w: World) {
     if (path === `/documents/${w.doc.id}/retry` && method === "POST") {
       return w.post?.(path);
     }
+    if (path === `/documents/${w.doc.id}/summary` && method === "POST") {
+      return { summary: "S", cached: false, prompt_version: "summary-v1" };
+    }
+    if (path === `/documents/${w.doc.id}/key-points` && method === "POST") {
+      return { points: [], cached: false, prompt_version: "keypoints-v1" };
+    }
     return [];
   };
 }
@@ -328,7 +334,7 @@ describe("DocumentPanel", () => {
     );
   });
 
-  it("19 buttons are gated until ready", async () => {
+  it("19 buttons gated until ready; clicking sends the generate calls", async () => {
     const buttons = (p: HTMLElement) => [
       within(p).getByRole("button", { name: "Generate Summary" }),
       within(p).getByRole("button", { name: "Generate Key Points" }),
@@ -372,10 +378,15 @@ describe("DocumentPanel", () => {
     expect(within(p).queryByText("Preparing your document…")).toBeNull();
     const before = r.request.mock.calls.length;
     for (const b of buttons(p)) await r.user.click(b);
-    expect(
-      r.request.mock.calls
-        .slice(before)
-        .some(([path]) => /summary|key-points/.test(path as string)),
-    ).toBe(false);
+    const sent = r.request.mock.calls.slice(before).filter(([path, i]) => {
+      return (
+        /summary|key-points/.test(path as string) &&
+        (i as { method?: string } | undefined)?.method === "POST"
+      );
+    });
+    expect(sent.map(([path]) => path).sort()).toEqual([
+      "/documents/d-c1/key-points",
+      "/documents/d-c1/summary",
+    ]);
   });
 });

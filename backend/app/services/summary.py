@@ -72,6 +72,30 @@ def _page_or_none(page: int | None, page_count: int | None) -> int | None:
     return None
 
 
+def cached_results(
+    doc: Document, *, max_tokens: int
+) -> tuple[SummaryOut | None, KeyPointsOut | None]:
+    """What POST summary / key-points would return from cache without regenerate. Read only,
+    no model call. Nothing unless the document is ready and within the token limit, so the GET
+    never shows a result the POST would refuse. Logs nothing."""
+    if (
+        doc.status != DocStatus.READY.value
+        or doc.token_count is None
+        or doc.token_count > max_tokens
+    ):
+        return None, None
+    summary = _cached_summary(doc)
+    points = _cached_key_points(doc)
+    return (
+        None
+        if summary is None
+        else SummaryOut(summary=summary, cached=True, prompt_version=summary_v1.VERSION),
+        None
+        if points is None
+        else KeyPointsOut(points=points, cached=True, prompt_version=keypoints_v1.VERSION),
+    )
+
+
 class SummaryService:
     def __init__(
         self,
