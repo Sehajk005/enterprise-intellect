@@ -5,6 +5,7 @@ import { AdminNav } from "./AdminNav";
 import { HistoryList } from "./HistoryList";
 import { ModeSwitch } from "./ModeSwitch";
 import { NewChatButton } from "./NewChatButton";
+import { UploadDocumentButton } from "@/components/documents/UploadDocumentButton";
 
 export function Sidebar({ client }: { client?: ApiClient }) {
   const { pathname } = useLocation();
@@ -17,6 +18,9 @@ export function Sidebar({ client }: { client?: ApiClient }) {
       <div className="flex flex-col gap-2 p-3">
         {mode === "knowledge" && !pathname.startsWith("/admin") && (
           <NewChatButton client={client} />
+        )}
+        {mode === "documents" && !pathname.startsWith("/admin") && (
+          <UploadDocumentButton client={client} />
         )}
         <ModeSwitch />
       </div>

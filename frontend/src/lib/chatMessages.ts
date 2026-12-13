@@ -51,3 +51,4 @@ export function assistantNotice(
     ? ASSISTANT_UNAVAILABLE_MESSAGE
     : ANSWER_INTERRUPTED_LABEL;
 }
+export const DOCUMENT_COMPOSER_PLACEHOLDER = "Ask about this document…";

@@ -152,6 +152,9 @@ def _conflict(
     return error(message, details=details)
 
 
+VISIBLE_STATUSES: Final = frozenset({"pending", "processing", "ready", "failed"})
+
+
 class IngestionService:
     def __init__(
         self,
@@ -171,6 +174,19 @@ class IngestionService:
         self._settings = settings
         self._ingest_job = ingest_job
         self._audit = audit
+
+    async def get_personal_document(self, scope: Scope, doc_id: uuid.UUID) -> DocumentOut:
+        """The caller's own personal document (spec 4.4.2, TRD 9). Missing, another user's or
+        organization's, KB, deleting and superseded all look the same: NotFoundError."""
+        doc = await self._documents.get_personal(scope, doc_id)
+        if doc is None or doc.status not in VISIBLE_STATUSES:
+            raise NotFoundError()
+        chat = None
+        if self._chats is not None:
+            chat = await self._chats.find_upload_chat_for_group(
+                scope, version_group_id=doc.version_group_id
+            )
+        return _to_out(doc, chat_id=None if chat is None else chat.id)
 
     async def start_upload(
         self, scope: Scope, doc_scope: DocScope, upload: UploadRequest

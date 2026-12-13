@@ -163,3 +163,11 @@ export type ChatStreamEvent =
   | { type: "token"; text: string }
   | { type: "done"; message: MessageOut }
   | { type: "error"; code: string; message: string };
+
+export interface PersonalUploadInput {
+  file: File;
+  /** Set only on a re-send from the duplicate dialog. */
+  onConflict?: OnConflict;
+  /** Used only with onConflict "keep_both". */
+  newFilename?: string;
+}

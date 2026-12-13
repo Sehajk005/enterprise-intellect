@@ -41,6 +41,13 @@ async def upload_personal_document(
     )
 
 
+@router.get("/{doc_id}", response_model=DocumentOut)
+async def get_personal_document(
+    doc_id: uuid.UUID, current: CurrentUserDep, service: IngestionServiceDep
+) -> DocumentOut:
+    return await service.get_personal_document(current.scope, doc_id)
+
+
 @router.delete("/{doc_id}", status_code=204, response_class=Response)
 async def delete_personal_document(
     doc_id: uuid.UUID, current: CurrentUserDep, service: DocumentDeletionServiceDep

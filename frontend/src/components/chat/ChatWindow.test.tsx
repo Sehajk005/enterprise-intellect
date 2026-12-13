@@ -836,6 +836,27 @@ describe("ChatWindow", () => {
     ).toContain("pointer-coarse:h-11");
   });
 
+  it("22 composerLock disables the composer and shows its text; Knowledge unchanged", async () => {
+    const t = setup();
+    const locked = renderWithProviders(
+      <ChatWindow
+        chatId="c1"
+        client={t.client}
+        mode="upload"
+        composerLock="Preparing your document…"
+      />,
+    );
+    await screen.findByRole("heading", { name: "Leave" });
+    expect(box()).toBeDisabled();
+    expect(box()).toHaveAttribute("placeholder", "Preparing your document…");
+    expect(send()).toBeDisabled();
+    locked.unmount();
+    renderWithProviders(<ChatWindow chatId="c1" client={t.client} />);
+    await screen.findByRole("heading", { name: "Leave" });
+    await waitFor(() => expect(box()).toBeEnabled());
+    expect(box()).toHaveAttribute("placeholder", "Ask about company policies…");
+  });
+
   it("/knowledge without a chat id keeps the page heading", () => {
     const t = setup();
     renderWithProviders(<KnowledgePage client={t.client} />, {

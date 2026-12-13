@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createChat, deleteChat, listChats, renameChat } from "./chats";
 import { apiClient, type ApiClient } from "./client";
 import { isApiError } from "./errors";
+import { documentChatsPollInterval } from "@/lib/myDocuments";
 import type { ChatMode, ChatSummary } from "./types";
 
 export const chatsKey = (mode: ChatMode) => ["chats", mode] as const;
@@ -80,5 +81,16 @@ export function useDeleteChat(client: ApiClient = apiClient) {
         void queryClient.invalidateQueries({ queryKey: chatsKey("kb") });
       }
     },
+  });
+}
+
+/** The My Documents list; polls while any document is pending or processing. */
+export function useDocumentChats(client: ApiClient = apiClient) {
+  return useQuery({
+    queryKey: chatsKey("upload"),
+    queryFn: ({ signal }) => listChats("upload", client, signal),
+    retry: false,
+    refetchInterval: (q) =>
+      documentChatsPollInterval(q.state.data, q.state.status === "error"),
   });
 }

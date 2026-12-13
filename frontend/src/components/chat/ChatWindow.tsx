@@ -4,10 +4,12 @@ import { apiClient, type ApiClient } from "@/api/client";
 import { isApiError } from "@/api/errors";
 import { useChat } from "@/api/useChat";
 import { useChatStream } from "@/api/useChatStream";
+import type { ChatMode } from "@/api/types";
 import { chatErrorMessage } from "@/lib/chatHistory";
 import {
   BACK_TO_CHATS,
   CHAT_NOT_FOUND_MESSAGE,
+  DOCUMENT_COMPOSER_PLACEHOLDER,
   LOADING_CHAT_MESSAGE,
 } from "@/lib/chatMessages";
 import { FOCUS_RING } from "@/lib/focus";
@@ -21,9 +23,14 @@ const SECONDARY_BUTTON = `inline-flex h-9 pointer-coarse:h-11 items-center round
 export function ChatWindow({
   chatId,
   client = apiClient,
+  mode = "kb",
+  composerLock = null,
 }: {
   chatId: string;
   client?: ApiClient;
+  mode?: ChatMode;
+  /** Disables the composer and shows this text as its placeholder (spec 4.4.2). */
+  composerLock?: string | null;
 }) {
   const chat = useChat(chatId, client);
   const { turn, busy, sendError, send } = useChatStream(chatId, client);
@@ -63,7 +70,10 @@ export function ChatWindow({
           <p className="text-[15px] leading-6 text-fg-muted">
             {CHAT_NOT_FOUND_MESSAGE}
           </p>
-          <Link to="/knowledge" className={SECONDARY_BUTTON}>
+          <Link
+            to={mode === "upload" ? "/documents" : "/knowledge"}
+            className={SECONDARY_BUTTON}
+          >
             {BACK_TO_CHATS}
           </Link>
         </div>
@@ -87,7 +97,10 @@ export function ChatWindow({
 
   const data = chat.data;
   const empty =
-    data !== undefined && data.messages.length === 0 && turn === null;
+    mode === "kb" &&
+    data !== undefined &&
+    data.messages.length === 0 &&
+    turn === null;
   const errorLine =
     sendError !== null ? (
       <p role="alert" className="mb-2 text-[12.5px] leading-[18px] text-danger">
@@ -99,9 +112,13 @@ export function ChatWindow({
       value={draft}
       onChange={setDraft}
       onSubmit={() => void submitQuestion(draft)}
-      disabled={!data || busy}
+      disabled={!data || busy || composerLock !== null}
       busy={busy}
       textareaRef={textarea}
+      placeholder={
+        composerLock ??
+        (mode === "upload" ? DOCUMENT_COMPOSER_PLACEHOLDER : undefined)
+      }
     />
   );
   return (
@@ -115,7 +132,7 @@ export function ChatWindow({
             {data.title}
           </h1>
           <span className="shrink-0 rounded-sm bg-subtle px-2 py-1 text-[12.5px] leading-[18px] text-fg-muted">
-            Company Knowledge
+            {mode === "upload" ? "My Documents" : "Company Knowledge"}
           </span>
         </header>
       ) : (

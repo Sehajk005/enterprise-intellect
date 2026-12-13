@@ -19,6 +19,7 @@ export function Composer({
   disabled,
   busy = false,
   textareaRef,
+  placeholder = COMPOSER_PLACEHOLDER,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -26,6 +27,7 @@ export function Composer({
   disabled: boolean;
   busy?: boolean;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  placeholder?: string;
 }) {
   const counterId = useId();
   const fallback = useRef<HTMLTextAreaElement | null>(null);
@@ -55,7 +57,7 @@ export function Composer({
         aria-label="Message"
         rows={1}
         value={value}
-        placeholder={COMPOSER_PLACEHOLDER}
+        placeholder={placeholder}
         disabled={disabled}
         aria-describedby={label !== null ? counterId : undefined}
         onChange={(e) => onChange(e.target.value)}

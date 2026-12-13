@@ -169,6 +169,15 @@ describe("App routing and guards", () => {
     );
   });
 
+  it("31 AC-4.4-01 a reload on /documents/:chatId stays there", async () => {
+    setup(loggedIn, "/documents/c1");
+    expect(
+      await screen.findByRole("link", { name: "My Docs" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(path()).toBe("/documents/c1");
+    expect(paths).not.toContain("/knowledge");
+  });
+
   it.each(["/login", "/signup"])(
     "17 a logged-in user on %s is sent to /knowledge",
     async (r) => {

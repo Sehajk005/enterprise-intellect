@@ -22,6 +22,7 @@ export default function App() {
           <Route path="/knowledge" element={<KnowledgePage />} />
           <Route path="/knowledge/:chatId" element={<KnowledgePage />} />
           <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/documents/:chatId" element={<DocumentsPage />} />
           <Route path="/admin" element={<RequireAdmin />}>
             <Route index element={<Navigate to="/admin/documents" replace />} />
             <Route path="documents" element={<AdminDocumentsPage />} />

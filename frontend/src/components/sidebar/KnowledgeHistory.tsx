@@ -12,35 +12,14 @@ import { Button } from "@/components/ui/button";
 import {
   chatErrorMessage,
   groupChatsByDate,
-  LOADING_CHATS_MESSAGE,
   NO_CHATS_MESSAGE,
   titleToSave,
 } from "@/lib/chatHistory";
 import { ChatHistoryRow } from "./ChatHistoryRow";
+import { ChatListSkeleton } from "./ChatListSkeleton";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 
 const CAPTION = "text-[12.5px] leading-[18px]";
-
-const SKELETON_ROWS = [0, 1, 2, 3, 4];
-
-function ChatListSkeleton() {
-  return (
-    <>
-      <span role="status" className="sr-only">
-        {LOADING_CHATS_MESSAGE}
-      </span>
-      <div aria-hidden="true" className="space-y-1">
-        {SKELETON_ROWS.map((i) => (
-          <div
-            key={i}
-            data-skeleton-row=""
-            className="h-9 w-full animate-pulse rounded-[10px] bg-subtle motion-reduce:animate-none"
-          />
-        ))}
-      </div>
-    </>
-  );
-}
 
 export function KnowledgeHistory({
   client = apiClient,
