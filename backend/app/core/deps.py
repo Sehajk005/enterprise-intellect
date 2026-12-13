@@ -15,6 +15,7 @@ from app.core.errors import ForbiddenError
 from app.core.jobs import ingest_document
 from app.models.enums import UserRole
 from app.providers import FileStorage, JobResources, JobRunner, get_job_runner
+from app.providers.llm import LLMProvider
 from app.providers.vectors import VectorIndex
 from app.repositories.audit_log import AuditLogRepository
 from app.repositories.chats import ChatRepository
@@ -38,6 +39,7 @@ from app.services.document_delete import (
 from app.services.ingestion import IngestionService
 from app.services.message_stream import MessageStreamService, TurnUnit, TurnUnitOfWork
 from app.services.rag import RagService
+from app.services.summary import SummaryService
 
 TURN_CLEANUP_TIMEOUT_S: Final = 5.0
 
@@ -318,3 +320,26 @@ def get_message_stream_service(
 
 
 MessageStreamServiceDep = Annotated[MessageStreamService, Depends(get_message_stream_service)]
+
+
+def get_usage_log_repository(session: DbSession) -> UsageLogRepository:
+    return UsageLogRepository(session)
+
+
+def get_llm_provider_dep(request: Request) -> LLMProvider:
+    return request.app.state.llm_provider  # type: ignore[no-any-return]
+
+
+def get_summary_service(
+    documents: Annotated[DocumentRepository, Depends(get_document_repository)],
+    usage_log: Annotated[UsageLogRepository, Depends(get_usage_log_repository)],
+    storage: Annotated[FileStorage, Depends(get_file_storage_dep)],
+    llm: Annotated[LLMProvider, Depends(get_llm_provider_dep)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> SummaryService:
+    return SummaryService.from_settings(
+        settings, documents=documents, usage_log=usage_log, storage=storage, llm=llm
+    )
+
+
+SummaryServiceDep = Annotated[SummaryService, Depends(get_summary_service)]

@@ -50,6 +50,7 @@ Available today:
 - Knowledge chat screen: a chat history sidebar grouped by date with new, rename and delete, a composer, live streamed answers rendered as sanitised Markdown, citation lists linking answers to source documents and pages, retry for failed answers, and automatic chat titles from the first question.
 - Personal documents for signed-in members: upload (`POST /api/v1/documents`, processed in the background with the same validation, duplicate and rename handling as the knowledge base) and delete (`DELETE /api/v1/documents/{id}`). Personal documents are private to their owner and kept in a separate vector namespace.
 - Single-document answers: the answer engine can be scoped to one personal document, answering only from that document with its own "not found" reply, and returns a clear conflict error while the document is still being prepared.
+- Document summaries and key points: `POST /api/v1/documents/{id}/summary` and `POST /api/v1/documents/{id}/key-points` generate a summary or a list of key points for a document in one model call over its full text. Results are cached with the prompt version and reused until regenerated (send `regenerate` to force a fresh one).
 - LLM provider for Gemini with streaming, timeouts and retries, behind an interface and selected by configuration.
 - A `PROVIDERS=fake` mode with in-process fakes for tests and offline work (refused in production).
 - Docker Compose stack for local development, and CI running lint, type checks and tests.
@@ -153,7 +154,7 @@ Configuration comes from environment variables; copy `.env.example` to `.env`. V
 | `PINECONE_INDEX`, `PINECONE_CLOUD`, `PINECONE_REGION`                                                     | no       | Pinecone index settings                                                                                    |
 | `TOP_K`, `SIMILARITY_THRESHOLD`, `HISTORY_MESSAGES`, `HISTORY_MAX_TOKENS`                                 | no       | Retrieval and grounding settings                                                                           |
 | `CHUNKER`, `CHUNK_MIN_TOKENS`, `CHUNK_MAX_TOKENS`, `CHUNK_OVERLAP_TOKENS`                                 | no       | Chunker version (`sa-1`, structure-aware) and chunk size and overlap in estimated tokens                   |
-| `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                                      | no       | File storage, upload size limit (default 10 MB) and summary size limit                                     |
+| `STORAGE_DIR`, `MAX_UPLOAD_MB`, `SUMMARY_MAX_TOKENS`                                                      | no       | File storage, upload size limit (default 10 MB) and summary and key-point input size limit                 |
 
 <!-- /auto:config -->
 
@@ -212,7 +213,7 @@ backend/
     repositories/  tenant-scoped data access
     services/      business logic
     ingestion/     file validation, PDF/DOCX/TXT parsers, text store, chunker, parsing entry point
-    prompts/       versioned answer and query-rewrite prompts
+    prompts/       versioned answer, query-rewrite, summary and key-point prompts
     providers/     embeddings, LLM, vector index, file storage, job runner (live and fake)
     schemas/       Pydantic schemas
   alembic/         database migrations
@@ -259,7 +260,7 @@ docker-compose.yml local stack
 - [x] Vector search for retrieval and grounded answer engine with citations
 - [x] Chat endpoint with streamed answers
 - [x] Chat screens
-- [ ] Document summaries
+- [x] Document summaries and key points (API)
 - [ ] Admin tools and usage reporting
 - [x] Evaluation question set over the sample documents
 - [ ] Evaluation runner for answer quality and tenant isolation

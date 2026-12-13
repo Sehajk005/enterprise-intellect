@@ -38,6 +38,28 @@ class DocumentListOut(BaseModel):
     page_size: int
 
 
+class SummaryOut(BaseModel):
+    summary: str
+    cached: bool
+    prompt_version: str
+
+
+class GenerateIn(BaseModel):
+    regenerate: bool = False
+
+
+class KeyPoint(BaseModel):
+    point: str
+    page: int | None
+    section: str | None
+
+
+class KeyPointsOut(BaseModel):
+    points: list[KeyPoint]
+    cached: bool
+    prompt_version: str
+
+
 OnConflict = Literal["replace", "keep_both"]
 DuplicateAction = Literal["replace", "keep_both", "cancel"]
 
